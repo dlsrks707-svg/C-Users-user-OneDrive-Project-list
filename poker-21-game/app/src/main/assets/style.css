@@ -909,3 +909,77 @@ body::after {
     padding: 9px 8px 10px;
   }
 }
+
+/* ----------------------------------------------------------------
+   안드로이드 WebView 터치/입력 보정
+   - 두 번 탭 확대, 길게 누르기 선택, 탭 하이라이트를 막습니다.
+   ---------------------------------------------------------------- */
+html,
+body {
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
+}
+
+button,
+.card,
+.pick,
+.icon-btn,
+.overlay {
+  touch-action: manipulation;
+}
+
+/* ----------------------------------------------------------------
+   시작 실패 안내판
+   ---------------------------------------------------------------- */
+.boot-error {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(4, 18, 12, 0.96);
+  color: var(--ink);
+}
+
+.boot-error[hidden] {
+  display: none !important;
+}
+
+.boot-error-card {
+  width: 100%;
+  max-width: 420px;
+  padding: 22px 20px 18px;
+  border-radius: 18px;
+  border: 1px solid rgba(232, 198, 122, 0.35);
+  background: linear-gradient(160deg, rgba(17, 85, 58, 0.95), rgba(8, 37, 26, 0.98));
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+}
+
+.boot-error-title {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--gold);
+  margin-bottom: 10px;
+}
+
+.boot-error-detail {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #d8e6dd;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.boot-error-hint {
+  margin: 0 0 16px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: rgba(169, 198, 182, 0.85);
+}
+
+.boot-error-card .btn {
+  width: 100%;
+}

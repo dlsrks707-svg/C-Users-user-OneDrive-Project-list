@@ -2,9 +2,10 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#08251A" />
   <meta name="color-scheme" content="dark" />
+  <meta name="format-detection" content="telephone=no" />
   <title>포커 21</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -62,7 +63,84 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+  <!-- 화면이 시작되지 않았을 때 원인을 보여주는 안내판 (정상 동작 중에는 숨김) -->
+  <div class="boot-error" id="boot-error" hidden>
+    <div class="boot-error-card">
+      <div class="boot-error-title">게임 화면을 시작하지 못했습니다</div>
+      <p class="boot-error-detail" id="boot-error-detail">원인을 확인하는 중입니다…</p>
+      <p class="boot-error-hint">앱을 완전히 종료했다가 다시 열어 보시고, 계속되면 이 화면을 캡처해서 알려 주세요.</p>
+      <button class="btn primary" type="button" id="boot-error-reload">
+        <span class="btn-label">다시 시도</span>
+      </button>
+    </div>
+  </div>
+
+  <script>
+    /* 게임 스크립트가 실행되기 전에 오류를 잡을 준비를 합니다. */
+    (function () {
+      var shown = false;
+
+      function detailText() {
+        var detail = document.getElementById('boot-error-detail');
+        return detail;
+      }
+
+      window.__poker21BootError = function (message) {
+        try {
+          var box = document.getElementById('boot-error');
+          var detail = detailText();
+          if (!box || !detail) return;
+          if (!shown) {
+            detail.textContent = String(message || '알 수 없는 오류');
+            shown = true;
+          } else {
+            detail.textContent = detail.textContent + '\n' + String(message || '');
+          }
+          box.hidden = false;
+        } catch (error) { /* 안내판 표시 실패는 무시 */ }
+      };
+
+      window.addEventListener('error', function (event) {
+        var where = '';
+        try {
+          if (event && event.filename) {
+            where = ' (' + event.filename + ':' + (event.lineno || 0) + ')';
+          }
+        } catch (ignored) {}
+        var message = (event && event.message) ? event.message : '스크립트 오류';
+        window.__poker21BootError(message + where);
+      });
+
+      window.addEventListener('unhandledrejection', function (event) {
+        var reason = (event && event.reason) ? (event.reason.message || event.reason) : '알 수 없는 오류';
+        window.__poker21BootError('처리되지 않은 오류: ' + reason);
+      });
+    })();
+  </script>
+
   <script src="game.js"></script>
   <script src="app.js"></script>
+
+  <script>
+    /* 안전망: 2.5초 안에 카드가 그려지지 않으면 원인을 화면에 표시합니다. */
+    (function () {
+      function check() {
+        try {
+          var hand = document.getElementById('player-hand');
+          if (hand && hand.children.length > 0) return;
+          window.__poker21BootError('게임 초기화가 완료되지 않았습니다. (game.js / app.js 로드 확인 필요)');
+        } catch (error) {
+          window.__poker21BootError('게임 초기화 확인 중 오류: ' + (error && error.message));
+        }
+      }
+      var reload = document.getElementById('boot-error-reload');
+      if (reload) {
+        reload.addEventListener('click', function () {
+          try { window.location.reload(); } catch (error) { /* 무시 */ }
+        });
+      }
+      setTimeout(check, 2500);
+    })();
+  </script>
 </body>
 </html>

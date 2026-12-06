@@ -6,6 +6,21 @@
   'use strict';
 
   var P = window.Poker21;
+
+  function reportError(message) {
+    if (typeof window.__poker21BootError === 'function') {
+      window.__poker21BootError(message);
+    } else if (window.console && window.console.error) {
+      window.console.error(message);
+    }
+  }
+
+  // game.js 가 로드되지 않으면 여기서 멈추고, 화면에 원인을 남깁니다.
+  if (!P || typeof P.Game !== 'function') {
+    reportError('게임 규칙 파일(game.js)을 불러오지 못했습니다.');
+    return;
+  }
+
   var G = new P.Game();
 
   var TURN_MS = 20000;      // 결정당 20초
@@ -223,6 +238,7 @@
     overlay.className = 'overlay';
     overlay.innerHTML = '<div class="sheet' + (options.sheetClass ? ' ' + options.sheetClass : '') + '">' + innerHTML + '</div>';
     overlay._prev = previous;
+    overlay._onClose = (typeof options.onClose === 'function') ? options.onClose : null;
     if (previous) previous.style.display = 'none';
     document.body.appendChild(overlay);
     sheet = overlay;
@@ -242,14 +258,32 @@
     if (!sheet) return;
     var overlay = sheet;
     var previous = overlay._prev || null;
+    var onClose = overlay._onClose || null;
+    overlay._onClose = null;
     sheet = previous;
     overlay.classList.add('closing');
     setTimeout(function () {
       if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
     }, 150);
     if (previous) previous.style.display = '';
+
+    // 모달을 닫을 때 뒷정리(스페이드 대기 카드 반환 등)를 먼저 합니다.
+    if (onClose) {
+      try {
+        onClose();
+      } catch (error) {
+        reportError('모달 정리 중 오류: ' + (error && error.message ? error.message : error));
+      }
+    }
+
     updateButtons();
-    if (!silent && G.phase === 'player' && timer.active && !sheet) resumeTimer();
+    render();
+
+    // 타이머가 멈춰 있었다면(모달이 열린 채 시간이 끝난 경우 등) 다시 흐르게 합니다.
+    if (!silent && G.phase === 'player' && !sheet) {
+      if (timer.active) resumeTimer();
+      else if (timer.remain > 0) startTimer();
+    }
   }
 
   // ---------------------------------------------------------------- 진행
@@ -319,6 +353,16 @@
       saveStats();
       showResult(result);
       busy = false;
+    }).catch(function (error) {
+      // 정산 중 오류가 나도 게임이 잠긴 채 멈추지 않도록 되돌립니다.
+      busy = false;
+      reportError('라운드 정산 중 오류: ' + (error && error.message ? error.message : error));
+      try {
+        closeSheet(true);
+        render();
+        toast('오류가 발생해 라운드를 다시 시작합니다');
+        nextRound();
+      } catch (ignored) { /* 무시 */ }
     });
   }
 
@@ -495,10 +539,11 @@
       '<div class="pick-grid">' + picks + '</div>' +
       '<div class="sheet-actions"><button class="btn ghost" type="button" id="btn-cancel"><span class="btn-label">취소</span></button></div>',
       {
-        onBackdrop: function () {
-          G.cancelPending();
-          closeSheet();
-        }
+        onClose: function () {
+          // 어떤 방식으로 닫히든(취소·배경 탭·뒤로 가기) 뽑아둔 2장을 덱으로 돌려놓습니다.
+          try { G.cancelPending(); } catch (error) { /* 무시 */ }
+        },
+        onBackdrop: function () { closeSheet(); }
       }
     );
 
@@ -512,7 +557,6 @@
         return;
       }
       if (event.target.closest && event.target.closest('#btn-cancel')) {
-        G.cancelPending();
         closeSheet();
       }
     });
@@ -636,12 +680,27 @@
     $('btn-rules').addEventListener('click', openRules);
     $('player-hand').addEventListener('click', onPlayerHandClick);
 
+    // 안드로이드 뒤로 가기: 열린 모달이 있으면 앱을 끄지 않고 모달만 닫습니다.
+    window.__poker21HandleBack = function () {
+      try {
+        if (sheet) {
+          closeSheet();
+          return true;
+        }
+        return false;
+      } catch (error) {
+        reportError('뒤로 가기 처리 중 오류: ' + (error && error.message ? error.message : error));
+        return false;
+      }
+    };
+
     // 앱이 백그라운드로 갔다 오면 타이머를 잠시 멈추고, 돌아오면 이어서 흐르게 합니다.
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) {
         pauseTimer();
       } else if (G.phase === 'player' && !sheet) {
-        resumeTimer();
+        if (timer.active) resumeTimer();
+        else if (timer.remain > 0) startTimer();
       }
     });
 
@@ -649,9 +708,17 @@
     startTimer();
   }
 
+  function safeBoot() {
+    try {
+      boot();
+    } catch (error) {
+      reportError('게임 시작 중 오류: ' + (error && error.message ? error.message : error));
+    }
+  }
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', boot);
+    document.addEventListener('DOMContentLoaded', safeBoot);
   } else {
-    boot();
+    safeBoot();
   }
 })();

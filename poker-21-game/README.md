@@ -5,8 +5,9 @@
 뒤집습니다.
 
 - 플랫폼: Android 7.0(API 24) 이상
-- 화면: 전체 화면 WebView + HTML/CSS/JavaScript (외부 라이브러리·인터넷 권한 없음)
+- 화면: 전체 화면 WebView + HTML/CSS/JavaScript (인터넷 권한 없음, 화면은 APK 내부 assets)
 - 빌드: Gradle 8.7 + AGP 8.3.2, JDK 17, compileSdk 34 — GitHub Actions 워크플로 정의 포함
+- 최신 버전: **v1.0.1** (versionCode 2)
 
 ---
 
@@ -14,10 +15,11 @@
 
 | 방법 | 링크 |
 | --- | --- |
-| **릴리스(권장)** | [Releases · v1.0.0](https://github.com/dlsrks707-svg/C-Users-user-OneDrive-Project-list/releases/tag/v1.0.0) → `poker-21-game.apk` |
+| **릴리스(권장)** | [Releases · v1.0.1](https://github.com/dlsrks707-svg/C-Users-user-OneDrive-Project-list/releases/tag/v1.0.1) → `poker-21-game.apk` |
 | 저장소 파일 | [`poker-21-game/apk/poker-21-game.apk`](./apk/poker-21-game.apk) |
 
-- 버전: `1.0.0` (versionCode 1) · 크기 약 800KB · 디버그 서명(APK Signature Scheme v2)
+- 버전: `1.0.1` (versionCode 2) · 크기 약 1.2MB · 디버그 서명(APK Signature Scheme v2)
+- v1.0.0 이 이미 설치되어 있어도 **덮어쓰기 설치(업데이트)** 됩니다. (같은 서명 키 + versionCode 상향)
 
 ### 설치 방법 (안드로이드)
 
@@ -28,6 +30,53 @@
 
 > 디버그 서명(debug keystore)으로 빌드된 APK 입니다. 개인 사용·테스트용이며,
 > Play 스토어 배포용으로는 릴리스 키로 다시 서명해야 합니다.
+
+---
+
+## 🐞 v1.0.1 수정 내역 (실행 직후 꺼지던 문제)
+
+### 가장 중요했던 수정
+1. **앱이 어떤 경우에도 말없이 죽지 않도록 방어**
+   - `MainActivity.onCreate()` 의 모든 단계(테마 적용, 몰입 모드, WebView 생성, 페이지 로드)를
+     개별 `try/catch` 로 감쌌습니다. 실패하면 앱이 종료되는 대신 **원인과 기기 정보를 보여주는
+     안내 화면**(Android 버전 · 기기명 · WebView 버전 · 예외 메시지 + 다시 시도 버튼)이 나타납니다.
+   - `WebView` 생성 자체가 실패하는 기기(WebView 미설치/손상/구버전)에서도 앱은 켜집니다.
+2. **테마에서 minSdk 보다 높은 API 속성 제거**
+   - `values/themes.xml` 에 있던 `android:windowLightNavigationBar`(API 27) 는 minSdk 24 기기에서
+     알 수 없는 속성 id 가 되어 테마 적용이 실패할 수 있었습니다. (Android Lint `NewApi` 오류)
+     해당 속성을 제거하고, 기기별 추가 설정은 코드에서 API 레벨을 확인해 처리합니다.
+3. **페이지 로드 경로 이중화**
+   - 기본: `androidx.webkit.WebViewAssetLoader` 로 `https://appassets.androidplatform.net/assets/index.html`
+     (정식 https 출처 → `file://` 접근 제한·CORS 문제 없음, `localStorage` 전적 저장도 정상)
+   - 실패 시: `file:///android_asset/index.html` 로 자동 재시도 (파일 접근 권한도 명시적으로 허용)
+   - 그래도 실패하면 화면에 오류 코드와 함께 안내
+4. **버전 코드 상향** — `versionCode 2` / `versionName 1.0.1` (기존 v1.0.0 위에 정상 업데이트 설치)
+
+### 함께 고친 실행/플레이 버그
+- **화면 회전·멀티윈도우**: `configChanges` 에 `smallestScreenSize` 등 추가 → 라운드 중 WebView 가
+  재생성되어 판이 초기화되는 문제 방지
+- **뒤로 가기**: 모달(규칙·능력·결과)이 열려 있으면 앱을 끄지 않고 **모달만 닫습니다**
+  (`window.__poker21HandleBack`), 닫을 것이 없을 때만 종료
+- **생명주기**: `onPause`/`onResume` 에서 WebView 일시정지·재개, `onDestroy` 에서 안전하게 해제
+- **♠ 스페이드 취소**: 취소·배경 탭·뒤로 가기 어느 경로로 닫아도 뽑았던 2장이 덱으로 복귀
+  (이전에는 배경 탭/뒤로 가기로 닫으면 덱에서 2장이 사라졌습니다)
+- **타이머**: 모달이 열린 채로 타이머가 멈춘 경우 모달을 닫으면 남은 시간부터 다시 흐릅니다
+- **라운드 정산 오류**: 정산 중 예외가 나도 게임이 잠기지 않고 새 라운드로 복구
+- **game.js 로드 실패**: 화면에 원인 표시(이전에는 빈 화면)
+- **시작 안전망**: 2.5초 안에 카드가 그려지지 않으면 오류 안내판 표시 → "검은 화면" 대신 이유를 알 수 있음
+- **모바일 터치**: `touch-action: manipulation`, 두 번 탭 확대·길게 누르기 선택·탭 하이라이트 제거
+
+### 확인한 정상 항목 (원인 아님)
+- ES 모듈(`type="module"`) 미사용 → 클래식 스크립트만 사용 (CORS 차단 해당 없음)
+- 런처 액티비티 `exported=true`, `MAIN`+`LAUNCHER`, 테마와 `android.app.Activity` 조합 정상
+- 아이콘은 벡터 드로어블 1개로 모든 밀도에 대응(`aapt2 dump badging` 확인) — 별도 mipmap 불필요
+- APK 안에 MainActivity·WebViewAssetLoader·Kotlin 표준 라이브러리 클래스 모두 포함 확인
+
+### 검증 (기기 없이 실제 코드 경로 실행)
+- `./gradlew testDebugUnitTest` — Robolectric 으로 **API 24 / API 34 에서 액티비티 생성→표시→일시정지→종료**
+  생명주기를 실제 프레임워크 코드로 실행 (예외 없음)
+- `node tests/rules.test.js` — 규칙 엔진 48개 검사 (에이스 여러 장, 잭팟 경계, 능력 불가 상황, 덱 소진, 3000라운드 랜덤)
+- `node tests/ui.test.js` — jsdom 으로 실제 화면 9개 검사 (능력 4종, 스페이드 취소, 뒤로 가기, 자동 스탠드, 다음 라운드)
 
 ---
 
@@ -101,18 +150,24 @@ J·Q·K 카드는 무늬별 능력을 가지며, **카드마다 한 라운드에
 poker-21-game/
 ├── app/
 │   ├── build.gradle                  # 앱 모듈 (compileSdk 34 / minSdk 24 / targetSdk 34)
-│   └── src/main/
-│       ├── AndroidManifest.xml       # 권한 없음, 세로 화면 고정
-│       ├── java/com/dlsrks707/poker21/
-│       │   └── MainActivity.kt       # 전체 화면 WebView + 몰입 모드
-│       ├── assets/                   # 게임 본체 (오프라인 실행)
-│       │   ├── index.html            # 화면 구조
-│       │   ├── style.css             # 다크 펠트 테이블 테마, 반응형
-│       │   ├── game.js               # 게임 규칙 엔진 (DOM 비의존)
-│       │   └── app.js                # 렌더링 · 20초 타이머 · 능력 모달 · 결과
-│       └── res/                      # 아이콘, 테마, 문자열
+│   └── src/
+│       ├── main/
+│       │   ├── AndroidManifest.xml   # 권한 없음, 세로 화면 고정
+│       │   ├── java/com/dlsrks707/poker21/
+│       │   │   └── MainActivity.kt   # 전체 화면 WebView + 몰입 모드 + 오류 안내 화면
+│       │   ├── assets/               # 게임 본체 (오프라인 실행)
+│       │   │   ├── index.html        # 화면 구조 + 시작 실패 안내판
+│       │   │   ├── style.css         # 다크 펠트 테이블 테마, 반응형
+│       │   │   ├── game.js           # 게임 규칙 엔진 (DOM 비의존)
+│       │   │   └── app.js            # 렌더링 · 20초 타이머 · 능력 모달 · 결과
+│       │   └── res/                  # 아이콘, 테마, 문자열
+│       └── test/java/com/dlsrks707/poker21/
+│           └── MainActivityLaunchTest.kt   # Robolectric 액티비티 실행 테스트
 ├── apk/
-│   └── poker-21-game.apk             # GitHub Actions 로 빌드한 설치 파일
+│   └── poker-21-game.apk             # assembleDebug 로 빌드한 설치 파일
+├── tests/
+│   ├── rules.test.js                 # 규칙 엔진 테스트 (node)
+│   └── ui.test.js                    # 화면 테스트 (jsdom)
 ├── gradle/wrapper/                   # Gradle 8.7 래퍼
 ├── build.gradle                      # 루트 (AGP 8.3.2, Kotlin 1.9.23)
 ├── ci/
@@ -138,6 +193,19 @@ cd poker-21-game
 
 Android Studio 에서는 `poker-21-game` 폴더를 프로젝트로 열고 **Run** 하면 됩니다.
 
+### 테스트
+
+```bash
+# 1) 액티비티가 예외 없이 뜨는지 (Robolectric, 기기/에뮬레이터 불필요)
+./gradlew testDebugUnitTest
+
+# 2) 게임 규칙 엔진 (node)
+node tests/rules.test.js
+
+# 3) 실제 화면 동작 (jsdom 필요: npm install jsdom)
+node tests/ui.test.js
+```
+
 ### GitHub Actions
 - 정의 파일: [`ci/build-apk.yml`](./ci/build-apk.yml)
 - 트리거: `main` 브랜치에 `poker-21-game/**` 변경이 push 될 때(또는 수동 실행)
@@ -156,10 +224,15 @@ Android Studio 에서는 `poker-21-game` 폴더를 프로젝트로 열고 **Run*
 
 - 게임 규칙은 `assets/game.js` 에 **순수 함수/클래스**로 분리되어 있어 브라우저 없이도
   검증할 수 있습니다. (`assets/app.js` 는 화면과 타이머만 담당)
+- 화면은 `WebViewAssetLoader`(https 출처)로 열고, 실패하면 `file:///android_asset/` 으로
+  자동 재시도합니다. 두 경로 모두 APK 내부 파일만 읽습니다. (네트워크 사용 없음)
 - 20초 타이머는 `requestAnimationFrame` 기반이며, 능력 선택 창이 열리면 멈췄다가
   닫히면 남은 시간부터 다시 흐릅니다.
 - 전적(승·패·무)은 기기의 `localStorage` 에 저장되고, 앱을 삭제하면 함께 사라집니다.
 - 외부 네트워크를 쓰지 않습니다. 인터넷 권한이 없는 APK 입니다.
+- 앱이 실행되지 않는 상황을 대비해 **오류 안내 화면**(네이티브 + HTML 두 겹)을 두었습니다.
+  문제가 생기면 검은 화면 대신 원인과 기기 정보가 표시되며, 그것을 캡처해 알려주시면
+  원인 파악이 빠릅니다.
 
 ## 라이선스
 개인 프로젝트입니다. 카드 게임 규칙과 코드는 자유롭게 참고할 수 있습니다.

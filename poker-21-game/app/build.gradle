@@ -11,8 +11,8 @@ android {
         applicationId 'com.dlsrks707.poker21'
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName '1.0.0'
+        versionCode 2
+        versionName '1.0.1'
     }
 
     buildTypes {
@@ -35,9 +35,32 @@ android {
         jvmTarget = '17'
     }
 
-    // 게임 화면은 assets/index.html 을 WebView 로 띄웁니다. 외부 라이브러리 의존성이 없습니다.
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            returnDefaultValues = true
+            all {
+                // Robolectric 이 받는 android-all jar 는 Maven Central 미러에서 가져옵니다.
+                systemProperty 'robolectric.dependency.repo.id', 'maven-central-mirror'
+                systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2'
+                systemProperty 'java.io.tmpdir', System.getProperty('java.io.tmpdir', '/tmp')
+            }
+        }
+    }
+
+    lint {
+        // 치명적인 오류만 빌드를 막습니다. (성능/UX 경고는 기록만)
+        abortOnError true
+        warningsAsErrors false
+    }
 }
 
 dependencies {
-    // 의도적으로 외부 의존성 없음 (android.app.Activity + android.webkit.WebView 만 사용)
+    // assets 의 페이지를 https://appassets.androidplatform.net 으로 안전하게 제공합니다.
+    // file:///android_asset 로드가 기기/WebView 버전에 따라 막히는 문제를 근본적으로 없앱니다.
+    implementation 'androidx.webkit:webkit:1.10.0'
+
+    // 액티비티가 실제로 예외 없이 뜨는지 JVM 에서 검증하는 테스트 (기기 없이 실행)
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.12.2'
 }
