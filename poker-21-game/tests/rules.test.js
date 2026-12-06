@@ -350,6 +350,95 @@ check('클로버로 21 초과 → 손패 값이 21 초과로 계산된다', () =
   assert.strictEqual(g.playerValue(), 24);
 });
 
+console.log('\n[버스트 후 턴 계속 — 능력으로 복구]');
+check('21을 넘어도 phase 는 player 이고 히트만 잠긴다', () => {
+  const g = new P.Game();
+  g.playerHand = [card('K', 'H'), card('Q', 'S'), card('5', 'D')];   // 25
+  assert.strictEqual(g.playerValue(), 25);
+  assert.strictEqual(g.isBust(), true);
+  assert.strictEqual(g.phase, 'player');
+  assert.strictEqual(g.canHit(), false);
+  assert.strictEqual(g.hit().ok, false);
+  assert.strictEqual(g.result, null);
+});
+check('3장 21 도 저절로 끝나지 않고 스탠드를 기다린다', () => {
+  const g = new P.Game();
+  g.playerHand = [card('7'), card('7'), card('7')];
+  assert.strictEqual(g.playerValue(), 21);
+  assert.strictEqual(g.phase, 'player');
+  assert.strictEqual(g.canHit(), false);
+  assert.strictEqual(g.result, null);
+});
+check('버스트 후 ♥ 능력으로 21 이하 복구 → 히트 다시 가능', () => {
+  const g = new P.Game();
+  const heart = card('Q', 'H');
+  const drop = card('6', 'S');
+  g.playerHand = [heart, card('9', 'D'), drop];                      // 25
+  g.playerDeck = P.makeDeck();
+  const deckBefore = g.playerDeck.length;
+  assert.strictEqual(g.isBust(), true);
+  const r = g.useAbility(heart.id, { removeId: drop.id });
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(g.playerValue(), 19);
+  assert.strictEqual(g.isBust(), false);
+  assert.strictEqual(g.phase, 'player');
+  assert.strictEqual(g.canHit(), true);
+  assert.strictEqual(g.playerDeck.length, deckBefore);
+});
+check('버스트 후 ♦ 능력으로 21 이하 복구', () => {
+  const g = new P.Game();
+  const dia = card('J', 'D');
+  g.playerHand = [card('8', 'H'), dia, card('6', 'C')];               // 24
+  assert.strictEqual(g.playerValue(), 24);
+  // ♦: 8→6, 6→4 → 6+10+4 = 20
+  assert.strictEqual(g.useAbility(dia.id, {}).ok, true);
+  assert.strictEqual(g.playerValue(), 20);
+  assert.strictEqual(g.canHit(), true);
+});
+check('버스트 후 ♠ 능력도 사용할 수 있고, 복구되지 않아도 턴은 계속된다', () => {
+  const g = new P.Game();
+  const spade = card('K', 'S');
+  g.playerHand = [spade, card('Q', 'H'), card('7', 'C')];             // 27
+  g.playerDeck = P.makeDeck();
+  const pv = g.spadePreview(spade.id);
+  assert.strictEqual(pv.ok, true);
+  const r = g.spadeChoose(pv.cards[0].id);
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(g.phase, 'player');
+  assert.strictEqual(g.isBust(), g.playerValue() > 21);
+  assert.strictEqual(g.stand().ok, true);
+});
+check('버스트 후 ♣ 능력도 막히지 않는다', () => {
+  const g = new P.Game();
+  const club = card('J', 'C');
+  g.playerHand = [card('9', 'H'), club, card('8', 'S')];             // 27
+  assert.strictEqual(g.useAbility(club.id, {}).ok, true);
+  assert.strictEqual(g.phase, 'player');
+});
+check('버스트 상태에서 스탠드하면 버스트 패배로 정산', () => {
+  const g = new P.Game();
+  g.playerHand = [card('K'), card('Q'), card('5')];
+  g.dealerHand = [card('2'), card('3')];
+  assert.strictEqual(g.stand().ok, true);
+  const r = g.resolve();
+  assert.strictEqual(r.outcome, 'lose');
+  assert.strictEqual(r.title, '버스트');
+  assert.strictEqual(g.phase, 'result');
+});
+check('능력으로 2장 21을 만들면 잭팟으로 판정된다', () => {
+  const g = new P.Game();
+  const spade = card('K', 'S');
+  g.playerHand = [spade, card('10', 'H')];                            // 20
+  g.playerDeck = [card('2', 'C'), card('A', 'D')];
+  const pv = g.spadePreview(spade.id);
+  const ace = pv.cards.filter((c) => c.rank === 'A')[0];
+  assert.ok(ace, 'A 카드를 뽑지 못했습니다');
+  assert.strictEqual(g.spadeChoose(ace.id).ok, true);
+  assert.strictEqual(g.playerValue(), 21);
+  assert.strictEqual(g.playerHand.length, 2);
+  assert.strictEqual(P.isJackpot(g.playerHand), true);
+});
+
 console.log('\n[랜덤 시뮬레이션 3000 라운드]');
 check('규칙 위반 없이 항상 결과가 나온다', () => {
   const g = new P.Game();

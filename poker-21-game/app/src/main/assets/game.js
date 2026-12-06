@@ -5,7 +5,9 @@
  * Node.js 에서는 module.exports 로 노출되므로 규칙을 따로 시험할 수 있습니다.
  *
  * 규칙 요약
- *  - 21에 가까울수록 승리, 21 초과는 버스트(즉시 패배).
+ *  - 21에 가까울수록 승리, 21 초과는 버스트(패배). 단, 21을 넘었다고 턴이 저절로
+ *    끝나지는 않습니다. 히트만 잠기고, 능력으로 21 이하로 복구하거나 스탠드를 눌러
+ *    턴을 마칠 수 있습니다. 21을 넘은 채로 스탠드(또는 20초 초과)하면 버스트 패배입니다.
  *  - A = 1 또는 11 (넘칠 때 자동으로 1), J·Q·K = 10.
  *  - 두 장으로 21 = 잭팟(자동 승리). 21 동점이면 카드 수가 적은 쪽 승리.
  *  - 플레이어/딜러가 각자 52장 개인 덱을 쓰고 매 라운드 새로 섞습니다.
@@ -149,6 +151,11 @@
 
   Game.prototype.playerValue = function () {
     return handValue(this.playerHand);
+  };
+
+  /** 플레이어가 지금 21을 넘긴(버스트) 상태인지. 버스트여도 턴은 끝나지 않습니다. */
+  Game.prototype.isBust = function () {
+    return handValue(this.playerHand) > 21;
   };
 
   Game.prototype.dealerValue = function () {

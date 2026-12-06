@@ -11,8 +11,8 @@ android {
         applicationId 'com.dlsrks707.poker21'
         minSdk 24
         targetSdk 34
-        versionCode 2
-        versionName '1.0.1'
+        versionCode 3
+        versionName '1.0.2'
     }
 
     buildTypes {
@@ -44,6 +44,9 @@ android {
                 systemProperty 'robolectric.dependency.repo.id', 'maven-central-mirror'
                 systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2'
                 systemProperty 'java.io.tmpdir', System.getProperty('java.io.tmpdir', '/tmp')
+                // 일부 컨테이너 환경에서는 JVM 의 user.home 이 비어 있어 Robolectric 이
+                // ~/.m2 캐시를 찾지 못합니다. HOME 환경변수가 있으면 그 값을 씁니다.
+                systemProperty 'user.home', (System.getenv('HOME') ?: System.getProperty('user.home', '/tmp'))
             }
         }
     }

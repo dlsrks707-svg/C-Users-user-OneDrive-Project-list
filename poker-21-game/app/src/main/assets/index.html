@@ -44,6 +44,7 @@
         <div class="hand-head">
           <span class="who">플레이어</span>
           <span class="total" id="player-total">0</span>
+          <span class="bust-badge" id="bust-badge" hidden>버스트 · 능력으로 복구 가능</span>
           <span class="deck-count" id="deck-count">덱 51</span>
         </div>
       </section>
@@ -52,11 +53,11 @@
     <footer class="controls">
       <button class="btn btn-hit" id="btn-hit" type="button">
         <span class="btn-label">히트</span>
-        <span class="btn-sub">한 장 더</span>
+        <span class="btn-sub" id="btn-hit-sub">한 장 더</span>
       </button>
       <button class="btn btn-stand" id="btn-stand" type="button">
         <span class="btn-label">스탠드</span>
-        <span class="btn-sub">턴 종료</span>
+        <span class="btn-sub" id="btn-stand-sub">턴 종료</span>
       </button>
     </footer>
   </div>

@@ -190,7 +190,13 @@
     $('deck-count').textContent = '덱 ' + G.playerDeck.length;
 
     $('score').textContent = G.score.win + '승 · ' + G.score.lose + '패 · ' + G.score.draw + '무';
-    $('status').textContent = statusText();
+
+    var status = $('status');
+    status.textContent = statusText();
+    var busting = G.phase === 'player' && pv > 21;
+    status.className = 'status' + (busting ? ' bust' : '');
+    var bustBadge = $('bust-badge');
+    if (bustBadge) bustBadge.hidden = !busting;
 
     updateButtons();
     updateTimerUI();
@@ -201,7 +207,11 @@
     if (G.phase === 'result') return G.result ? G.result.title : '라운드 종료';
 
     var value = G.playerValue();
-    if (value > 21) return '버스트 — 21을 넘었습니다';
+    if (value > 21) {
+      return hasReadyAbility()
+        ? '버스트 상태 (21 초과) — 능력을 써서 복구하거나 스탠드를 누르세요'
+        : '버스트 상태 (21 초과) — 스탠드를 누르면 턴이 끝납니다';
+    }
     if (P.isJackpot(G.playerHand)) return '잭팟! 두 장으로 21';
     if (value === 21) return '21 — 스탠드하면 승부를 봅니다';
     if (hasReadyAbility()) return 'J·Q·K 카드를 탭하면 능력을 씁니다';
@@ -218,8 +228,15 @@
 
   function updateButtons() {
     var canAct = G.phase === 'player' && !busy && !sheet;
+    var busting = G.phase === 'player' && G.playerValue() > 21;
     $('btn-hit').disabled = !(canAct && G.playerValue() < 21 && G.playerDeck.length > 0);
     $('btn-stand').disabled = !canAct;
+
+    // 버스트 상태에서는 히트가 잠기고 스탠드로 턴을 마무리한다는 것을 버튼에도 표시합니다.
+    var hitSub = $('btn-hit-sub');
+    if (hitSub) hitSub.textContent = busting ? '21 초과 — 불가' : '한 장 더';
+    var standSub = $('btn-stand-sub');
+    if (standSub) standSub.textContent = busting ? '버스트 확정 · 턴 종료' : '턴 종료';
 
     var tappable = document.querySelectorAll('#player-hand .card.tappable');
     if (!canAct) {
@@ -302,8 +319,9 @@
     render();
 
     if (result.bust) {
-      toast('버스트! 21을 넘었습니다');
-      finishRound({ dealerDraws: false });
+      // 21을 넘어도 턴은 끝나지 않습니다. 능력으로 복구하거나 스탠드를 눌러야 정산됩니다.
+      toast('버스트! 21을 넘었습니다 — 능력을 쓰거나 스탠드를 누르세요');
+      startTimer();
       return;
     }
     if (result.jackpot) {
@@ -493,7 +511,7 @@
       '<p class="sheet-desc">양옆 카드의 값을 <b>' + (steps < 0 ? '2단계 내림' : '2단계 올림') + '</b>합니다. ' +
         '(A→2→3→…→K→A 순환, 무늬는 그대로)</p>' +
       '<div class="change-list">' + rows + '</div>' +
-      '<p class="change-note">바뀐 랭크가 21을 넘기면 버스트가 됩니다.<br/>랭크가 바뀐 카드는 새 랭크 기준으로 능력 유무가 정해집니다.</p>' +
+      '<p class="change-note">바뀐 랭크가 21을 넘으면 버스트 상태가 되지만, 턴은 끝나지 않습니다.<br/>다른 능력으로 21 이하로 되돌리거나 스탠드를 눌러 턴을 마칠 수 있습니다.<br/>랭크가 바뀐 카드는 새 랭크 기준으로 능력 유무가 정해집니다.</p>' +
       '<div class="sheet-actions">' +
         '<button class="btn ghost" type="button" id="btn-cancel"><span class="btn-label">취소</span></button>' +
         '<button class="btn primary" type="button" id="btn-confirm"><span class="btn-label">발동</span></button>' +
@@ -570,10 +588,11 @@
 
     var value = G.playerValue();
     if (value > 21) {
+      // 능력으로 21을 넘겨도 턴은 계속됩니다. 다른 능력으로 복구하거나 스탠드로 마무리합니다.
       setTimeout(function () {
-        toast('버스트! 21을 넘었습니다');
-        finishRound({ dealerDraws: false });
-      }, 520);
+        toast('아직 21을 넘었습니다 — 능력을 더 쓰거나 스탠드를 누르세요');
+      }, 420);
+      startTimer();
       return;
     }
     if (P.isJackpot(G.playerHand)) {
@@ -595,7 +614,7 @@
       '</div>' +
       '<div class="rules">' +
         '<h3>목표</h3>' +
-        '<p>21을 넘지 않으면서 최대한 21에 가까운 합계를 만들면 이깁니다. 21을 넘으면 <b>버스트</b>로 즉시 패배합니다.</p>' +
+        '<p>21을 넘지 않으면서 최대한 21에 가까운 합계를 만들면 이깁니다. 21을 넘은 상태로 턴을 마치면(스탠드) <b>버스트</b> 패배입니다.</p>'+
         '<h3>카드 값</h3>' +
         '<ul>' +
           '<li><b>2 ~ 10</b> : 숫자 그대로</li>' +
@@ -614,8 +633,9 @@
         '<ul>' +
           '<li>라운드 시작: 플레이어는 덱에서 1장, 딜러는 1장을 엎어서 받습니다.</li>' +
           '<li><b>히트</b> : 카드 1장 추가 (합계가 21 이상이면 할 수 없음)</li>' +
-          '<li><b>스탠드</b> : 턴을 마칩니다.</li>' +
-          '<li>결정마다 <b>20초</b>가 주어지고, 넘기면 자동으로 스탠드됩니다.</li>' +
+          '<li><b>스탠드</b> : 턴을 마칩니다. 21을 넘은 상태에서 스탠드하면 버스트 패배입니다.</li>' +
+          '<li><b>버스트</b> : 합계가 21을 넘어도 턴이 저절로 끝나지 않습니다. 히트만 잠기고, 남은 능력으로 21 이하로 복구하거나 스탠드를 누를 때까지 계속할 수 있습니다.</li>' +
+          '<li>결정마다 <b>20초</b>가 주어지고, 넘기면 자동으로 스탠드됩니다. (버스트 상태에서도 결정 시간은 다시 20초입니다)</li>' +
         '</ul>' +
         '<h3>딜러</h3>' +
         '<p>플레이어 턴이 끝나면 엎어둔 카드를 공개하고, 합계가 <b>17 미만</b>인 동안 계속 뽑습니다. 17 이상이 되면 A를 11로 세는 경우라도 멈춥니다. 딜러는 카드 능력을 쓰지 않습니다.</p>' +
@@ -630,7 +650,7 @@
         '<h3>능력 세부 규칙</h3>' +
         '<ul>' +
           '<li>다이아·클로버는 양옆 카드가 모두 대상이며, 끝에 있는 카드는 옆에 있는 한 장에만 적용됩니다. 옆 카드가 없으면 발동할 수 없습니다.</li>' +
-          '<li>능력으로 합계가 21을 넘으면 버스트로 라운드가 끝납니다.</li>' +
+          '<li>능력으로 합계가 21을 넘으면 <b>버스트 상태</b>가 되지만 라운드는 끝나지 않습니다. 다른 능력으로 21 이하로 되돌리거나 스탠드로 턴을 마칠 수 있습니다.</li>' +
           '<li>랭크가 바뀐 카드는 바뀐 랭크를 기준으로 능력 보유 여부가 정해집니다.</li>' +
           '<li>제거·교체로 손에서 빠진 카드는 이번 라운드 동안 돌아오지 않고, 다음 라운드에 새 덱으로 초기화됩니다.</li>' +
         '</ul>' +
@@ -703,6 +723,9 @@
         else if (timer.remain > 0) startTimer();
       }
     });
+
+    // 테스트/디버깅용 상태 노출 (게임 진행에는 쓰이지 않습니다)
+    window.__poker21 = { game: G, render: render, statusText: statusText };
 
     render();
     startTimer();

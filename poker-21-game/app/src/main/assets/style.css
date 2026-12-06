@@ -208,6 +208,29 @@ body::after {
   font-variant-numeric: tabular-nums;
 }
 
+/* 버스트 상태 표시 (턴은 계속 진행됩니다) */
+.bust-badge {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #FFF;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 107, 94, 0.92);
+  border: 1px solid rgba(255, 107, 94, 1);
+  box-shadow: 0 0 0 3px rgba(255, 107, 94, 0.16);
+  animation: bust-pulse 1.6s ease-in-out infinite;
+}
+
+.bust-badge[hidden] {
+  display: none;
+}
+
+@keyframes bust-pulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(255, 107, 94, 0.12); }
+  50% { box-shadow: 0 0 0 5px rgba(255, 107, 94, 0.26); }
+}
+
 .hand {
   display: flex;
   align-items: flex-end;
@@ -382,6 +405,13 @@ body::after {
   max-width: 100%;
   text-align: center;
   line-height: 1.35;
+}
+
+.status.bust {
+  color: #FFE7E3;
+  background: rgba(120, 26, 20, 0.62);
+  border-color: rgba(255, 107, 94, 0.7);
+  box-shadow: 0 0 0 3px rgba(255, 107, 94, 0.1);
 }
 
 .timer {

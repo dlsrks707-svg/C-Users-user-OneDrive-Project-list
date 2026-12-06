@@ -257,6 +257,147 @@ async function testAutoStand() {
   }
 }
 
+/** 테스트용: 게임 상태를 직접 세팅하고 화면을 다시 그립니다. */
+let cardSeq = 90000;
+function testCard(rank, suit) {
+  cardSeq += 1;
+  return { id: cardSeq, suit: suit, rank: rank, faceDown: false, abilityUsed: false };
+}
+
+async function bootWithHand(seed, hand, deck) {
+  const ctx = makeDom(seed);
+  const { doc } = ctx;
+  await waitFor(() => ctx.window.__poker21 && ctx.window.__poker21.game, 'hook');
+  const G = ctx.window.__poker21.game;
+  G.playerHand = hand;
+  if (deck) G.playerDeck = deck;
+  G.phase = 'player';
+  ctx.window.__poker21.render();
+  await sleep(80);
+  return ctx;
+}
+
+/** 실제 히트로 21을 넘겨도 결과 화면으로 넘어가지 않고 턴이 계속되어야 합니다. */
+async function testBustKeepsTurn() {
+  for (let seed = 1; seed < 400; seed++) {
+    const { dom, doc, errors } = makeDom(seed);
+    try {
+      const $ = (s) => doc.querySelector(s);
+      await waitFor(() => $('#player-hand') && $('#player-hand').children.length === 1, 'deal');
+      let busted = false;
+      for (let i = 0; i < 8; i++) {
+        if ($('#btn-hit').disabled) break;
+        $('#btn-hit').click();
+        await sleep(140);
+        if ($('#btn-next')) break;                       // 잭팟으로 자동 종료된 판
+        if ($('#player-total').textContent.indexOf('버스트') >= 0) { busted = true; break; }
+      }
+      if (!busted) { dom.window.close(); continue; }
+
+      if ($('.overlay')) throw new Error('버스트 직후 모달이 열렸습니다: ' + $('.overlay').textContent.trim().slice(0, 50));
+      if (!$('#btn-hit').disabled) throw new Error('21 초과인데 히트가 열려 있습니다');
+      if ($('#btn-stand').disabled) throw new Error('21 초과인데 스탠드가 잠겨 있습니다');
+      if ($('#status').textContent.indexOf('버스트 상태') < 0) throw new Error('상태 표시가 버스트가 아닙니다: ' + $('#status').textContent);
+      if ($('#bust-badge').hidden) throw new Error('버스트 배지가 숨겨져 있습니다');
+      if ($('#btn-stand-sub').textContent.indexOf('버스트') < 0) throw new Error('스탠드 버튼 설명이 바뀌지 않았습니다');
+
+      const remain = parseFloat($('#timer-label').textContent);
+      if (!(remain > 15)) throw new Error('버스트 후 타이머가 20초로 다시 시작하지 않았습니다: ' + $('#timer-label').textContent);
+
+      await sleep(500);
+      if ($('.overlay')) throw new Error('버스트 후 라운드가 저절로 끝났습니다');
+      if (!$('#btn-stand').disabled === false) throw new Error('스탠드 버튼 상태 이상');
+      if (errors.length) throw new Error(errors.join('; '));
+      ok('버스트 후 턴 계속: 결과 화면 없음 · 히트 잠김 · 스탠드 가능 · 타이머 20초 재시작');
+      dom.window.close();
+      return;
+    } catch (e) {
+      dom.window.close();
+      throw e;
+    }
+  }
+  throw new Error('버스트가 나오는 시드를 찾지 못했습니다');
+}
+
+/** 버스트 상태에서도 남은 능력을 써서 21 이하로 복구할 수 있어야 합니다. */
+async function testBustAbilityRecover() {
+  const heart = testCard('Q', 'H');
+  const nine = testCard('9', 'D');
+  const six = testCard('6', 'S');
+  const { dom, doc, errors } = await bootWithHand(2, [heart, nine, six]);
+  try {
+    const $ = (s) => doc.querySelector(s);
+    if ($('#player-total').textContent.indexOf('25') < 0) throw new Error('합계가 25가 아닙니다: ' + $('#player-total').textContent);
+    if (!$('#btn-hit').disabled) throw new Error('버스트인데 히트가 열려 있습니다');
+
+    const heartEl = $('#player-hand .card[data-card="' + heart.id + '"]');
+    if (!heartEl) throw new Error('하트 카드가 화면에 없습니다');
+    if (!heartEl.classList.contains('tappable')) throw new Error('버스트 상태에서 능력 카드가 탭할 수 없는 상태입니다');
+
+    heartEl.click();
+    await waitFor(() => $('.sheet-title'), 'heart sheet');
+    if ($('.sheet-title').textContent.indexOf('하트') < 0) throw new Error('하트 모달이 아닙니다: ' + $('.sheet-title').textContent);
+
+    const pick = $('.pick[data-remove="' + six.id + '"]');
+    if (!pick) throw new Error('제거할 6 카드가 목록에 없습니다');
+    pick.click();
+    await sleep(260);
+
+    if ($('.overlay')) throw new Error('능력 사용 후 모달이 닫히지 않았습니다');
+    if ($('#player-total').textContent.indexOf('19') < 0) throw new Error('복구 후 합계가 19가 아닙니다: ' + $('#player-total').textContent);
+    if ($('#btn-hit').disabled) throw new Error('21 이하로 복구됐는데 히트가 잠겨 있습니다');
+    if ($('#status').textContent.indexOf('버스트') >= 0) throw new Error('복구 후에도 상태가 버스트입니다: ' + $('#status').textContent);
+    if (!$('#bust-badge').hidden) throw new Error('복구 후에도 버스트 배지가 보입니다');
+
+    $('#btn-hit').click();
+    await sleep(160);
+    if ($('#player-hand').children.length !== 3) throw new Error('복구 후 히트가 동작하지 않았습니다 (손패 ' + $('#player-hand').children.length + '장)');
+    if (errors.length) throw new Error(errors.join('; '));
+    ok('버스트 → ♥ 능력으로 19 복구 → 히트 다시 가능');
+  } finally {
+    dom.window.close();
+  }
+}
+
+/** 버스트 상태에서 스탠드를 누르면 그때 버스트로 정산되어야 합니다. */
+async function testBustStandSettles() {
+  const hand = [testCard('K', 'H'), testCard('Q', 'S'), testCard('5', 'D')];
+  const { dom, doc, errors } = await bootWithHand(4, hand);
+  try {
+    const $ = (s) => doc.querySelector(s);
+    if ($('#player-total').textContent.indexOf('버스트') < 0) throw new Error('버스트 표시가 없습니다');
+    $('#btn-stand').click();
+    await waitFor(() => $('#btn-next'), 'result sheet', 30000);
+    if ($('.result-title').textContent.indexOf('버스트') < 0) throw new Error('결과가 버스트가 아닙니다: ' + $('.result-title').textContent);
+    if (!$('.result-sheet.outcome-lose')) throw new Error('패배 결과 화면이 아닙니다');
+    if ($('.result-detail').textContent.indexOf('21을 넘겼습니다') < 0) throw new Error('상세 설명이 다릅니다: ' + $('.result-detail').textContent);
+    if (errors.length) throw new Error(errors.join('; '));
+    ok('버스트 상태에서 스탠드 → 버스트 패배로 정산');
+  } finally {
+    dom.window.close();
+  }
+}
+
+/** 3장 21 은 잭팟이 아니므로 자동 종료 없이 스탠드를 기다려야 합니다. */
+async function testThreeCard21WaitsForStand() {
+  const hand = [testCard('7', 'H'), testCard('7', 'D'), testCard('7', 'C')];
+  const { dom, doc, errors } = await bootWithHand(6, hand);
+  try {
+    const $ = (s) => doc.querySelector(s);
+    if ($('#player-total').textContent.trim() !== '21') throw new Error('합계가 21이 아닙니다: ' + $('#player-total').textContent);
+    if ($('.overlay')) throw new Error('3장 21 에서 자동으로 라운드가 끝났습니다');
+    if (!$('#btn-hit').disabled) throw new Error('21 인데 히트가 열려 있습니다');
+    if ($('#btn-stand').disabled) throw new Error('21 인데 스탠드가 잠겨 있습니다');
+    if ($('#status').textContent.indexOf('스탠드') < 0) throw new Error('스탠드 안내가 없습니다: ' + $('#status').textContent);
+    await sleep(400);
+    if ($('.overlay')) throw new Error('3장 21 이 저절로 정산됐습니다');
+    if (errors.length) throw new Error(errors.join('; '));
+    ok('3장 21: 자동 종료 없이 스탠드를 기다림');
+  } finally {
+    dom.window.close();
+  }
+}
+
 async function main() {
   for (const suit of ['H', 'D', 'C', 'S']) {
     const label = { H: '하트', D: '다이아', C: '클로버', S: '스페이드' }[suit];
@@ -268,6 +409,10 @@ async function main() {
   try { await testNoBootError(); } catch (e) { fail('정상 부팅', e); }
   try { await testNextRound(); } catch (e) { fail('다음 라운드', e); }
   try { await testAutoStand(); } catch (e) { fail('자동 스탠드', e); }
+  try { await testBustKeepsTurn(); } catch (e) { fail('버스트 후 턴 계속', e); }
+  try { await testBustAbilityRecover(); } catch (e) { fail('버스트 후 능력 복구', e); }
+  try { await testBustStandSettles(); } catch (e) { fail('버스트 스탠드 정산', e); }
+  try { await testThreeCard21WaitsForStand(); } catch (e) { fail('3장 21 스탠드 대기', e); }
 
   console.log('\n' + pass + ' UI checks passed');
 }
