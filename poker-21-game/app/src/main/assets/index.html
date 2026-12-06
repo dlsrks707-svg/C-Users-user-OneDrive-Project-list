@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#08251A" />
+  <meta name="color-scheme" content="dark" />
+  <title>포커 21</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-suit">♠</span>
+        <span class="brand-name">포커 21</span>
+      </div>
+      <div class="topbar-right">
+        <div class="score" id="score">0승 · 0패 · 0무</div>
+        <button class="icon-btn" id="btn-rules" type="button">규칙</button>
+      </div>
+    </header>
+
+    <main class="table">
+      <section class="board board-dealer">
+        <div class="hand-head">
+          <span class="who">딜러</span>
+          <span class="total" id="dealer-total">?</span>
+        </div>
+        <div class="hand" id="dealer-hand"></div>
+      </section>
+
+      <section class="center">
+        <div class="status" id="status">카드를 확인하고 결정하세요</div>
+        <div class="timer" id="timer">
+          <div class="timer-fill" id="timer-fill"></div>
+        </div>
+        <div class="timer-label" id="timer-label">20.0초</div>
+      </section>
+
+      <section class="board board-player">
+        <div class="hand" id="player-hand"></div>
+        <div class="hand-head">
+          <span class="who">플레이어</span>
+          <span class="total" id="player-total">0</span>
+          <span class="deck-count" id="deck-count">덱 51</span>
+        </div>
+      </section>
+    </main>
+
+    <footer class="controls">
+      <button class="btn btn-hit" id="btn-hit" type="button">
+        <span class="btn-label">히트</span>
+        <span class="btn-sub">한 장 더</span>
+      </button>
+      <button class="btn btn-stand" id="btn-stand" type="button">
+        <span class="btn-label">스탠드</span>
+        <span class="btn-sub">턴 종료</span>
+      </button>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="game.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

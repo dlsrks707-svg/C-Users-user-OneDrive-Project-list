@@ -1,0 +1,43 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'com.dlsrks707.poker21'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.dlsrks707.poker21'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix ''
+            debuggable true
+        }
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    // 게임 화면은 assets/index.html 을 WebView 로 띄웁니다. 외부 라이브러리 의존성이 없습니다.
+}
+
+dependencies {
+    // 의도적으로 외부 의존성 없음 (android.app.Activity + android.webkit.WebView 만 사용)
+}
