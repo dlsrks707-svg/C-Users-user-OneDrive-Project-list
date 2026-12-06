@@ -6,7 +6,7 @@
 
 - 플랫폼: Android 7.0(API 24) 이상
 - 화면: 전체 화면 WebView + HTML/CSS/JavaScript (외부 라이브러리·인터넷 권한 없음)
-- 빌드: GitHub Actions 에서 자동으로 APK 생성
+- 빌드: Gradle 8.7 + AGP 8.3.2, JDK 17, compileSdk 34 — GitHub Actions 워크플로 정의 포함
 
 ---
 
@@ -16,7 +16,8 @@
 | --- | --- |
 | **릴리스(권장)** | [Releases · v1.0.0](https://github.com/dlsrks707-svg/C-Users-user-OneDrive-Project-list/releases/tag/v1.0.0) → `poker-21-game.apk` |
 | 저장소 파일 | [`poker-21-game/apk/poker-21-game.apk`](./apk/poker-21-game.apk) |
-| Actions 산출물 | [Actions 빌드 기록](https://github.com/dlsrks707-svg/C-Users-user-OneDrive-Project-list/actions) 의 `poker-21-game-apk` |
+
+- 버전: `1.0.0` (versionCode 1) · 크기 약 800KB · 디버그 서명(APK Signature Scheme v2)
 
 ### 설치 방법 (안드로이드)
 
@@ -114,12 +115,15 @@ poker-21-game/
 │   └── poker-21-game.apk             # GitHub Actions 로 빌드한 설치 파일
 ├── gradle/wrapper/                   # Gradle 8.7 래퍼
 ├── build.gradle                      # 루트 (AGP 8.3.2, Kotlin 1.9.23)
+├── ci/
+│   └── build-apk.yml                 # GitHub Actions 워크플로 정의
 ├── settings.gradle
 └── README.md
 ```
 
-루트의 [`.github/workflows/build-apk.yml`](../.github/workflows/build-apk.yml) 이
+루트의 워크플로 정의 사본([`poker-21-game/ci/build-apk.yml`](./ci/build-apk.yml))이
 `poker-21-game/` 디렉터리에서 Gradle 빌드를 실행하고 APK 를 산출물로 올립니다.
+(`.github/workflows/build-apk.yml` 로 등록하면 자동 빌드가 시작됩니다)
 
 ---
 
@@ -135,9 +139,16 @@ cd poker-21-game
 Android Studio 에서는 `poker-21-game` 폴더를 프로젝트로 열고 **Run** 하면 됩니다.
 
 ### GitHub Actions
+- 정의 파일: [`ci/build-apk.yml`](./ci/build-apk.yml)
 - 트리거: `main` 브랜치에 `poker-21-game/**` 변경이 push 될 때(또는 수동 실행)
 - 단계: checkout → JDK 17(temurin) → Gradle 8.7 → `assembleDebug` → APK artifact 업로드
 - 산출물 이름: `poker-21-game-apk`
+
+> 저장소 자동화 권한에 **워크플로 쓰기(Workflows) 권한이 없어** `.github/workflows/` 에는
+> 올라가지 않았습니다. 자동 빌드를 쓰려면 GitHub 웹에서 `ci/build-apk.yml` 내용을
+> `.github/workflows/build-apk.yml` 로 복사해 커밋하거나, 저장소 권한에 Workflows 를
+> 추가하면 됩니다. 그 전까지 `apk/poker-21-game.apk` 는 위와 동일한 조건
+> (JDK 17 · Android SDK 34 · Gradle 8.7)으로 로컬 `assembleDebug` 빌드한 파일입니다.
 
 ---
 
