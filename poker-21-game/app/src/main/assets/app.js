@@ -7,6 +7,9 @@
 
   var P = window.Poker21;
 
+  /** 화면에 표시하는 버전입니다. index.html 의 meta[name=poker21-version] 과 같아야 합니다. */
+  var APP_VERSION = '1.0.3';
+
   function reportError(message) {
     if (typeof window.__poker21BootError === 'function') {
       window.__poker21BootError(message);
@@ -21,7 +24,8 @@
     return;
   }
 
-  var G = new P.Game();
+  // 시작 화면 상태로 만듭니다. '게임 시작' 버튼을 누르기 전에는 카드도 타이머도 없습니다.
+  var G = new P.Game({ autoStart: false });
 
   var TURN_MS = 20000;      // 결정당 20초
   var DEAL_DELAY = 420;     // 딜러 카드 간격
@@ -189,7 +193,9 @@
 
     $('deck-count').textContent = '덱 ' + G.playerDeck.length;
 
-    $('score').textContent = G.score.win + '승 · ' + G.score.lose + '패 · ' + G.score.draw + '무';
+    $('score').textContent = scoreText();
+    var startScore = $('start-score');
+    if (startScore) startScore.textContent = scoreText();
 
     var status = $('status');
     status.textContent = statusText();
@@ -203,6 +209,7 @@
   }
 
   function statusText() {
+    if (G.phase === 'idle') return '게임 시작 버튼을 누르면 라운드 1이 시작됩니다';
     if (G.phase === 'dealer') return '딜러가 카드를 확인하는 중…';
     if (G.phase === 'result') return G.result ? G.result.title : '라운드 종료';
 
@@ -226,6 +233,10 @@
     return false;
   }
 
+  function scoreText() {
+    return G.score.win + '승 · ' + G.score.lose + '패 · ' + G.score.draw + '무';
+  }
+
   function updateButtons() {
     var canAct = G.phase === 'player' && !busy && !sheet;
     var busting = G.phase === 'player' && G.playerValue() > 21;
@@ -242,6 +253,52 @@
     if (!canAct) {
       for (var i = 0; i < tappable.length; i++) tappable[i].classList.remove('tappable');
     }
+  }
+
+  // ---------------------------------------------------------------- 시작 화면
+
+  function showVersion() {
+    var label = 'v' + APP_VERSION;
+    var tag = $('version-tag');
+    if (tag) tag.textContent = label;
+    var startVersion = $('start-version');
+    if (startVersion) startVersion.textContent = label;
+  }
+
+  /**
+   * 앱이 APK 버전을 URL(?v=1.0.3)로 넘겨 줍니다.
+   * 화면 파일(app.js)의 버전과 다르면 WebView 가 예전 파일을 캐시해서 보여주고 있다는 뜻입니다.
+   */
+  function versionFromUrl() {
+    try {
+      var match = /[?&]v=([^&]+)/.exec(window.location.search || '');
+      return match ? decodeURIComponent(match[1]) : '';
+    } catch (error) {
+      return '';
+    }
+  }
+
+  /** 시작 화면에서 '게임 시작'을 눌렀을 때만 라운드 1과 20초 타이머를 시작합니다. */
+  function startGame() {
+    if (busy) return;
+    if (G.phase !== 'idle') return;      // 이미 시작된 판에서는 중복 탭을 무시합니다.
+
+    closeSheet(true);                     // 시작 화면에서 규칙을 열어둔 채 시작하는 경우
+    var start = $('start-screen');
+    if (start) {
+      start.classList.add('closing');
+      setTimeout(function () {
+        start.hidden = true;
+        start.classList.remove('closing');
+      }, 220);
+    }
+
+    G.startRound();
+    seenCards = Object.create(null);
+    busy = false;
+    render();
+    startTimer();
+    toast('라운드 1 시작 — 20초 안에 결정하세요');
   }
 
   // ---------------------------------------------------------------- 모달
@@ -654,7 +711,7 @@
           '<li>랭크가 바뀐 카드는 바뀐 랭크를 기준으로 능력 보유 여부가 정해집니다.</li>' +
           '<li>제거·교체로 손에서 빠진 카드는 이번 라운드 동안 돌아오지 않고, 다음 라운드에 새 덱으로 초기화됩니다.</li>' +
         '</ul>' +
-        '<p class="foot">전적은 기기에 저장되며, 앱을 지우면 함께 사라집니다.</p>' +
+        '<p class="foot">포커 21 v' + APP_VERSION + ' · 전적은 기기에 저장되며, 앱을 지우면 함께 사라집니다.</p>' +
       '</div>' +
       '<div class="sheet-actions"><button class="btn primary" type="button" id="btn-close-rules"><span class="btn-label">닫기</span></button></div>';
 
@@ -695,6 +752,24 @@
     var stats = loadStats();
     if (stats) G.score = stats;
 
+    showVersion();
+
+    // 화면 파일 버전 확인 — APK 는 새 버전인데 WebView 가 예전 파일을 보여주는 경우를 바로 알 수 있게 합니다.
+    var declared = document.querySelector('meta[name="poker21-version"]');
+    var declaredVersion = declared ? declared.getAttribute('content') : '';
+    var apkVersion = versionFromUrl();
+    if (declaredVersion && declaredVersion !== APP_VERSION) {
+      reportError('화면 파일과 스크립트 버전이 다릅니다 (index.html ' + declaredVersion +
+        ' / app.js ' + APP_VERSION + '). 앱을 완전히 종료한 뒤 다시 실행해 주세요.');
+    } else if (apkVersion && apkVersion !== APP_VERSION) {
+      reportError('이전 버전 화면이 캐시되어 있습니다 (앱 ' + apkVersion +
+        ' / 화면 ' + APP_VERSION + '). 아래 "다시 시도"를 눌러 주세요.');
+    }
+
+    $('btn-start').addEventListener('click', function () { startGame(); });
+    var startRules = $('btn-start-rules');
+    if (startRules) startRules.addEventListener('click', openRules);
+
     $('btn-hit').addEventListener('click', function () { doHit(); });
     $('btn-stand').addEventListener('click', function () { doStand(false); });
     $('btn-rules').addEventListener('click', openRules);
@@ -725,10 +800,17 @@
     });
 
     // 테스트/디버깅용 상태 노출 (게임 진행에는 쓰이지 않습니다)
-    window.__poker21 = { game: G, render: render, statusText: statusText };
+    window.__poker21 = {
+      game: G,
+      version: APP_VERSION,
+      render: render,
+      startGame: startGame,
+      statusText: statusText
+    };
 
     render();
-    startTimer();
+    // 시작 화면에서는 타이머를 켜지 않습니다. '게임 시작'을 누를 때 startGame() 이 켜줍니다.
+    if (G.phase === 'player') startTimer();
   }
 
   function safeBoot() {

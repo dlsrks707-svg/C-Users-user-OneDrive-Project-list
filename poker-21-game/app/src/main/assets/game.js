@@ -25,6 +25,9 @@
 
   var RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 
+  /** 화면에 표시하고 캐시된 옛 파일을 구분하는 데 쓰는 버전입니다. */
+  var VERSION = '1.0.3';
+
   var SUITS = {
     H: { key: 'H', symbol: '♥', name: '하트', red: true, ability: '내 손패 1장 제거' },
     D: { key: 'D', symbol: '♦', name: '다이아', red: true, ability: '양옆 카드 값 2단계 내림' },
@@ -123,16 +126,39 @@
     return card.abilityUsed ? 'used' : 'ready';
   }
 
-  function Game() {
+  /**
+   * options.autoStart === false 이면 카드를 배분하지 않고 'idle'(시작 화면) 상태로
+   * 기다립니다. 앱은 '게임 시작' 버튼을 눌렀을 때만 startRound() 를 호출합니다.
+   */
+  function Game(options) {
+    options = options || {};
     this.score = { win: 0, lose: 0, draw: 0 };
     this.round = 0;
     this.phase = 'idle';
-    this.startRound();
+    this.playerDeck = [];
+    this.dealerDeck = [];
+    this.playerHand = [];
+    this.dealerHand = [];
+    this.pending = null;
+    this.result = null;
+    this.dealerRevealed = false;
+    if (options.autoStart !== false) this.startRound();
   }
 
+  /** 아직 라운드가 시작되지 않은 시작 화면 상태인가. */
+  Game.prototype.isIdle = function () {
+    return this.phase === 'idle';
+  };
+
+  /** 시작 화면에서 '게임 시작'을 눌렀을 때. 이미 시작된 판에서는 아무 일도 하지 않습니다. */
+  Game.prototype.startGame = function () {
+    if (this.phase !== 'idle') return { ok: false, message: '이미 게임이 시작되었습니다.' };
+    this.startRound();
+    return { ok: true, round: this.round };
+  };
+
   /** 새 라운드: 개인 덱을 새로 섞고, 플레이어 1장 / 딜러 1장(엎어서) 배분. */
-  Game.prototype.startRound = function () {
-    this.round += 1;
+  Game.prototype.startRound = function () {    this.round += 1;
     this.playerDeck = makeDeck();
     this.dealerDeck = makeDeck();
     this.playerHand = [];
@@ -404,6 +430,7 @@
    *  - 합계가 높은 쪽 승리, 합계가 같으면 카드 수가 적은 쪽 승리, 둘 다 같으면 무승부
    */
   Game.prototype.resolve = function () {
+    if (this.phase === 'idle') return null;          // 시작 화면에서는 정산하지 않습니다.
     if (this.phase === 'result' && this.result) return this.result;
 
     var playerValue = handValue(this.playerHand);
@@ -475,6 +502,7 @@
   };
 
   return {
+    VERSION: VERSION,
     Game: Game,
     RANKS: RANKS,
     SUITS: SUITS,

@@ -3,7 +3,8 @@
  * 의존성: jsdom (`npm install jsdom`)
  *
  * 실제 index.html + style.css + game.js + app.js 를 jsdom 으로 띄워서
- * 카드 능력 4종, 타이머 자동 스탠드, 모달 취소/뒤로가기, 시작 실패 안내판을 검증합니다.
+ * 시작 화면('게임 시작' 버튼), 카드 능력 4종, 타이머 자동 스탠드, 모달 취소/뒤로가기,
+ * 버스트 후 턴 유지, 시작 실패 안내판을 검증합니다.
  */
 const fs = require('fs');
 const path = require('path');
@@ -14,16 +15,21 @@ const ASSETS = path.join(__dirname, '..', 'app', 'src', 'main', 'assets');
 const html = fs.readFileSync(path.join(ASSETS, 'index.html'), 'utf8');
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 const SUIT_SYMBOL = { H: '♥', D: '♦', C: '♣', S: '♠' };
+const ASSET_VERSION = /name="poker21-version" content="([^"]+)"/.exec(html)[1];
+const GAME_VERSION = require(path.join(ASSETS, 'game.js')).VERSION;
+const APP_JS_VERSION = /var APP_VERSION = '([^']+)'/.exec(
+  fs.readFileSync(path.join(ASSETS, 'app.js'), 'utf8')
+)[1];
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
-function makeDom(seed) {
+function makeDom(seed, url) {
   const errors = [];
   const vc = new VirtualConsole();
   vc.on('jsdomError', (e) => errors.push('jsdomError: ' + e.message));
   vc.on('error', (...a) => errors.push('console.error: ' + a.join(' ')));
   const dom = new JSDOM(html, {
-    url: 'file://' + path.join(ASSETS, 'index.html'),
+    url: url || 'file://' + path.join(ASSETS, 'index.html'),
     runScripts: 'dangerously',
     resources: 'usable',
     pretendToBeVisual: true,
@@ -52,16 +58,29 @@ async function waitFor(fn, label, timeout = 9000) {
 function rankOf(cardEl) { return cardEl.querySelector('.corner.tl .rank').textContent; }
 function suitOf(cardEl) { return cardEl.querySelector('.corner.tl .suit').textContent; }
 
+/** 시작 화면에서 '게임 시작'을 눌러 라운드 1을 시작합니다. */
+async function pressStart(doc) {
+  // app.js 의 boot() 가 끝나(이벤트가 연결되어) 있어야 클릭이 동작합니다.
+  await waitFor(() => doc.defaultView.__poker21 && doc.defaultView.__poker21.game, 'boot hook');
+  const btn = await waitFor(() => doc.querySelector('#btn-start'), '시작 버튼');
+  btn.click();
+  await waitFor(
+    () => doc.querySelector('#player-hand') && doc.querySelector('#player-hand').children.length === 1,
+    '게임 시작 후 배분'
+  );
+  await sleep(260);   // 시작 화면이 사라지는 애니메이션(220ms) 이후
+}
+
 let pass = 0;
 const ok = (n) => { pass++; console.log('  ok  ' + n); };
 const fail = (n, e) => { console.log('  FAIL ' + n + ' :: ' + e.message); process.exitCode = 1; };
 
-/** 첫 카드가 조건을 만족하는 시드를 찾습니다. */
+/** 첫 카드가 조건을 만족하는 시드를 찾습니다. (이제 시작 버튼을 먼저 누릅니다) */
 async function findSeed(predicate) {
   for (let seed = 1; seed < 500; seed++) {
     const { dom, doc } = makeDom(seed);
     try {
-      await waitFor(() => doc.querySelector('#player-hand') && doc.querySelector('#player-hand').children.length === 1, 'deal');
+      await pressStart(doc);
       const first = doc.querySelector('#player-hand').children[0];
       if (first && predicate(first)) return seed;
     } finally {
@@ -77,7 +96,7 @@ async function testAbility(suitKey) {
     try {
       const $ = (s) => doc.querySelector(s);
       const $$ = (s) => Array.from(doc.querySelectorAll(s));
-      await waitFor(() => $('#player-hand') && $('#player-hand').children.length === 1, 'deal');
+      await pressStart(doc);
       const first = $('#player-hand').children[0];
       if (!first || !first.classList.contains('ability')) { dom.window.close(); continue; }
       if (suitOf(first) !== SUIT_SYMBOL[suitKey]) { dom.window.close(); continue; }
@@ -145,7 +164,7 @@ async function testSpadeCancel() {
     const { dom, doc, errors } = makeDom(seed);
     try {
       const $ = (s) => doc.querySelector(s);
-      await waitFor(() => $('#player-hand') && $('#player-hand').children.length === 1, 'deal');
+      await pressStart(doc);
       const first = $('#player-hand').children[0];
       if (!first.classList.contains('ability') || suitOf(first) !== '♠') { dom.window.close(); continue; }
 
@@ -176,13 +195,128 @@ async function testSpadeCancel() {
   if (!tested) throw new Error('스페이드 시드를 찾지 못했습니다');
 }
 
+/* ------------------------------------------------------------------ 시작 화면 */
+
+/** 앱을 켜면 시작 화면이 먼저 나오고, '게임 시작' 전에는 카드도 타이머도 없어야 합니다. */
+async function testStartScreen() {
+  const { dom, doc, errors } = makeDom(3);
+  try {
+    const $ = (s) => doc.querySelector(s);
+    await waitFor(() => dom.window.__poker21 && dom.window.__poker21.game, 'boot hook');
+    const start = await waitFor(() => $('#start-screen'), '시작 화면');
+    const button = await waitFor(() => $('#btn-start'), '게임 시작 버튼');
+
+    if (start.hidden) throw new Error('시작 화면이 숨겨져 있습니다');
+    if (start.classList.contains('closing')) throw new Error('시작 화면이 닫히는 중입니다');
+    if (!start.contains(button)) throw new Error('게임 시작 버튼이 시작 화면 안에 없습니다');
+    if (button.textContent.indexOf('게임 시작') < 0) throw new Error('버튼 문구가 다릅니다: ' + button.textContent);
+    if (!$('#start-screen .start-title') || $('#start-screen .start-title').textContent.trim() !== '포커 21') {
+      throw new Error('시작 화면 제목이 없습니다');
+    }
+    if (!$('#btn-start-rules')) throw new Error('게임 방법 보기 버튼이 없습니다');
+
+    // 아직 카드를 배분하지 않았고, 딜러 카드도 없다
+    if ($('#player-hand').children.length !== 0) throw new Error('시작 전에 플레이어 카드가 배분되었습니다');
+    if ($('#dealer-hand').children.length !== 0) throw new Error('시작 전에 딜러 카드가 배분되었습니다');
+    if ($('#player-total').textContent.trim() !== '0') throw new Error('시작 전 합계 표시가 다릅니다: ' + $('#player-total').textContent);
+    if ($('#btn-hit').disabled !== true) throw new Error('시작 전인데 히트가 눌립니다');
+    if ($('#btn-stand').disabled !== true) throw new Error('시작 전인데 스탠드가 눌립니다');
+
+    // 20초 타이머가 흐르지 않아야 한다
+    const label0 = $('#timer-label').textContent;
+    await sleep(1200);
+    const label1 = $('#timer-label').textContent;
+    if (label0 !== label1) throw new Error('시작 전에 타이머가 흐릅니다: ' + label0 + ' → ' + label1);
+    if (label1.indexOf('초') >= 0) throw new Error('시작 전 타이머 표시가 카운트다운입니다: ' + label1);
+
+    // 버전 표시
+    if ($('#version-tag').textContent.trim() !== 'v' + ASSET_VERSION) {
+      throw new Error('헤더 버전 표시가 다릅니다: ' + $('#version-tag').textContent);
+    }
+    if ($('#start-version').textContent.trim() !== 'v' + ASSET_VERSION) {
+      throw new Error('시작 화면 버전 표시가 다릅니다: ' + $('#start-version').textContent);
+    }
+
+    // 2.5초 안전망 이후에도 오류 안내판이 뜨지 않아야 한다 (시작 화면 = 정상 부팅)
+    await sleep(1500);
+    if (!$('#boot-error').hidden) throw new Error('시작 화면에서 오류 안내판이 떴습니다: ' + $('#boot-error').textContent.trim().slice(0, 80));
+
+    // '게임 시작' → 라운드 1, 새 덱, 20초 타이머
+    button.click();
+    await waitFor(() => $('#player-hand').children.length === 1, '게임 시작 후 배분');
+    if ($('#dealer-hand').children.length !== 1) throw new Error('딜러 카드가 1장이 아닙니다');
+    if (doc.querySelectorAll('#dealer-hand .card.facedown').length !== 1) throw new Error('딜러 카드가 엎어져 있지 않습니다');
+    if (Number($('#deck-count').textContent.replace(/[^0-9]/g, '')) !== 51) throw new Error('새 덱이 아닙니다: ' + $('#deck-count').textContent);
+    if ($('#btn-stand').disabled) throw new Error('시작 후 스탠드가 잠겨 있습니다');
+    await sleep(320);
+    if (!start.hidden) throw new Error('시작 후에도 시작 화면이 남아 있습니다');
+    const t0 = $('#timer-label').textContent;
+    await sleep(700);
+    if ($('#timer-label').textContent === t0) throw new Error('시작 후 타이머가 흐르지 않습니다: ' + t0);
+
+    // 두 번 눌러도 라운드가 다시 시작되지 않는다
+    const roundBefore = dom.window.__poker21.game.round;
+    button.click();
+    await sleep(200);
+    if (dom.window.__poker21.game.round !== roundBefore) throw new Error('게임 시작을 다시 눌러 라운드가 초기화됐습니다');
+    if ($('#player-hand').children.length !== 1) throw new Error('게임 시작 재탭으로 카드가 다시 나눠졌습니다');
+
+    if (errors.length) throw new Error(errors.join('; '));
+    ok('시작 화면: 게임 시작 전 카드·타이머 없음 · 버튼 누르면 라운드 1 + 20초 시작 · 중복 시작 없음');
+  } finally {
+    dom.window.close();
+  }
+}
+
+/** 시작 화면의 '게임 방법 보기'는 규칙만 보여주고 게임을 시작하지 않아야 합니다. */
+async function testStartScreenRules() {
+  const { dom, doc, errors } = makeDom(9);
+  try {
+    const $ = (s) => doc.querySelector(s);
+    await waitFor(() => dom.window.__poker21 && dom.window.__poker21.game, 'boot hook');
+    await waitFor(() => $('#btn-start-rules'), '게임 방법 버튼');
+    $('#btn-start-rules').click();
+    await waitFor(() => $('.sheet-title'), '규칙 모달');
+    if ($('.sheet-title').textContent.indexOf('규칙') < 0) throw new Error('규칙 모달이 아닙니다: ' + $('.sheet-title').textContent);
+    if ($('.rules .foot').textContent.indexOf('v' + ASSET_VERSION) < 0) {
+      throw new Error('규칙 화면에 버전 표기가 없습니다: ' + $('.rules .foot').textContent);
+    }
+    $('#btn-close-rules').click();
+    await sleep(300);
+    if ($('.overlay')) throw new Error('규칙 모달이 닫히지 않았습니다');
+    if ($('#player-hand').children.length !== 0) throw new Error('규칙을 봤을 뿐인데 게임이 시작됐습니다');
+    if (!$('#start-screen') || $('#start-screen').hidden) throw new Error('규칙을 닫은 뒤 시작 화면이 사라졌습니다');
+    if ($('#timer-label').textContent.indexOf('초') >= 0) throw new Error('규칙을 본 뒤 타이머가 흐르기 시작했습니다');
+    if (errors.length) throw new Error(errors.join('; '));
+    ok('시작 화면 → 게임 방법 보기 → 닫기: 게임은 시작되지 않음');
+  } finally {
+    dom.window.close();
+  }
+}
+
+/** index.html 과 app.js 의 버전이 다르면(캐시된 옛 화면) 안내판으로 알려야 합니다. */
+async function testVersionMismatchNotice() {
+  const { dom, doc } = makeDom(4, 'file://' + path.join(ASSETS, 'index.html') + '?v=9.9.9');
+  try {
+    const $ = (s) => doc.querySelector(s);
+    await waitFor(() => !$('#boot-error').hidden, '버전 불일치 안내');
+    const text = $('#boot-error').textContent;
+    if (text.indexOf('9.9.9') < 0 || text.indexOf('캐시') < 0) {
+      throw new Error('안내 문구가 부족합니다: ' + text.trim().slice(0, 120));
+    }
+    ok('버전 불일치(옛 화면 캐시) 감지 → 안내판 표시');
+  } finally {
+    dom.window.close();
+  }
+}
+
 /** 뒤로 가기 처리: 모달이 열려 있으면 닫고 true, 없으면 false */
 async function testBackHandler() {
   const { dom, doc, errors } = makeDom(11);
   try {
     const $ = (s) => doc.querySelector(s);
     await waitFor(() => $('#btn-rules'), 'boot');
-    await waitFor(() => $('#player-hand') && $('#player-hand').children.length > 0, 'deal');
+    await pressStart(doc);
 
     if (typeof dom.window.__poker21HandleBack !== 'function') throw new Error('back handler missing');
     if (dom.window.__poker21HandleBack() !== false) throw new Error('should return false when no modal');
@@ -204,7 +338,7 @@ async function testBackHandler() {
 async function testNoBootError() {
   const { dom, doc, errors } = makeDom(3);
   try {
-    await waitFor(() => doc.querySelector('#player-hand') && doc.querySelector('#player-hand').children.length > 0, 'deal');
+    await pressStart(doc);
     await sleep(2600);   // 안전망 타이머(2.5초) 이후에도 오류가 없어야 함
     const box = doc.querySelector('#boot-error');
     if (!box) throw new Error('boot-error element missing');
@@ -222,7 +356,8 @@ async function testNextRound() {
   const { dom, doc, errors } = makeDom(5);
   try {
     const $ = (s) => doc.querySelector(s);
-    await waitFor(() => $('#btn-stand') && !$('#btn-stand').disabled, 'boot');
+    await pressStart(doc);
+    await waitFor(() => !$('#btn-stand').disabled, '스탠드 가능');
     $('#btn-stand').click();
     await waitFor(() => $('#btn-next'), 'result sheet', 30000);
     const roundLabel = $('.result-kicker').textContent;
@@ -231,6 +366,7 @@ async function testNextRound() {
     if ($('.overlay')) throw new Error('result sheet not closed');
     if (doc.querySelectorAll('#dealer-hand .card.facedown').length !== 1) throw new Error('new round should hide dealer card');
     if (doc.querySelectorAll('#player-hand .card').length !== 1) throw new Error('new round should deal 1 card');
+    if ($('#btn-stand').disabled) throw new Error('다음 라운드에서 조작이 잠겨 있습니다');
     ok('결과 화면 → 다음 라운드 (' + roundLabel.trim() + ')');
     if (errors.length) throw new Error(errors.join('; '));
   } finally {
@@ -242,7 +378,7 @@ async function testAutoStand() {
   const { dom, doc, errors } = makeDom(7);
   try {
     const $ = (s) => doc.querySelector(s);
-    await waitFor(() => $('#player-hand') && $('#player-hand').children.length === 1, 'deal');
+    await pressStart(doc);
     const label0 = $('#timer-label').textContent;
     await sleep(1000);
     const label1 = $('#timer-label').textContent;
@@ -267,7 +403,7 @@ function testCard(rank, suit) {
 async function bootWithHand(seed, hand, deck) {
   const ctx = makeDom(seed);
   const { doc } = ctx;
-  await waitFor(() => ctx.window.__poker21 && ctx.window.__poker21.game, 'hook');
+  await pressStart(doc);
   const G = ctx.window.__poker21.game;
   G.playerHand = hand;
   if (deck) G.playerDeck = deck;
@@ -283,7 +419,7 @@ async function testBustKeepsTurn() {
     const { dom, doc, errors } = makeDom(seed);
     try {
       const $ = (s) => doc.querySelector(s);
-      await waitFor(() => $('#player-hand') && $('#player-hand').children.length === 1, 'deal');
+      await pressStart(doc);
       let busted = false;
       for (let i = 0; i < 8; i++) {
         if ($('#btn-hit').disabled) break;
@@ -306,7 +442,8 @@ async function testBustKeepsTurn() {
 
       await sleep(500);
       if ($('.overlay')) throw new Error('버스트 후 라운드가 저절로 끝났습니다');
-      if (!$('#btn-stand').disabled === false) throw new Error('스탠드 버튼 상태 이상');
+      if ($('#btn-stand').disabled) throw new Error('스탠드 버튼이 잠겼습니다');
+      if (dom.window.__poker21.game.phase !== 'player') throw new Error('버스트 후 phase 가 player 가 아닙니다: ' + dom.window.__poker21.game.phase);
       if (errors.length) throw new Error(errors.join('; '));
       ok('버스트 후 턴 계속: 결과 화면 없음 · 히트 잠김 · 스탠드 가능 · 타이머 20초 재시작');
       dom.window.close();
@@ -359,6 +496,43 @@ async function testBustAbilityRecover() {
   }
 }
 
+/** 능력(♣ +2) 때문에 21을 넘겨도 턴이 끝나지 않고, 다른 능력을 그대로 쓸 수 있어야 합니다. */
+async function testAbilityCausesBustKeepsTurn() {
+  const nine = testCard('9', 'H');
+  const club = testCard('J', 'C');
+  const two = testCard('2', 'S');
+  // 9 + J + 2 = 21 → ♣ 로 9→J, 2→4 ⇒ 10 + 10 + 4 = 24
+  const { dom, doc, errors } = await bootWithHand(12, [nine, club, two]);
+  try {
+    const $ = (s) => doc.querySelector(s);
+    if ($('#player-total').textContent.trim() !== '21') throw new Error('시작 합계가 21이 아닙니다: ' + $('#player-total').textContent);
+
+    $('#player-hand .card[data-card="' + club.id + '"]').click();
+    await waitFor(() => $('.sheet-title'), '클로버 모달');
+    $('#btn-confirm').click();
+    await sleep(300);
+
+    if ($('.overlay')) throw new Error('능력 사용 후 결과 화면이 떴습니다');
+    if ($('#player-total').textContent.indexOf('24') < 0) throw new Error('능력 후 합계가 24가 아닙니다: ' + $('#player-total').textContent);
+    if ($('#status').textContent.indexOf('버스트 상태') < 0) throw new Error('버스트 상태 안내가 없습니다: ' + $('#status').textContent);
+    if (!$('#btn-hit').disabled) throw new Error('버스트인데 히트가 열려 있습니다');
+    if ($('#btn-stand').disabled) throw new Error('버스트인데 스탠드가 잠겨 있습니다');
+    if (dom.window.__poker21.game.phase !== 'player') throw new Error('능력으로 버스트 후 phase 가 바뀌었습니다: ' + dom.window.__poker21.game.phase);
+
+    await sleep(700);
+    if ($('.overlay')) throw new Error('능력으로 버스트된 뒤 라운드가 저절로 끝났습니다');
+
+    // 스탠드를 눌러야만 버스트 패배로 정산
+    $('#btn-stand').click();
+    await waitFor(() => $('#btn-next'), '버스트 정산', 30000);
+    if ($('.result-title').textContent.indexOf('버스트') < 0) throw new Error('결과가 버스트가 아닙니다: ' + $('.result-title').textContent);
+    if (errors.length) throw new Error(errors.join('; '));
+    ok('♣ 능력으로 24 버스트 → 턴 유지(다른 능력 사용 가능) → 스탠드에서야 버스트 정산');
+  } finally {
+    dom.window.close();
+  }
+}
+
 /** 버스트 상태에서 스탠드를 누르면 그때 버스트로 정산되어야 합니다. */
 async function testBustStandSettles() {
   const hand = [testCard('K', 'H'), testCard('Q', 'S'), testCard('5', 'D')];
@@ -373,6 +547,29 @@ async function testBustStandSettles() {
     if ($('.result-detail').textContent.indexOf('21을 넘겼습니다') < 0) throw new Error('상세 설명이 다릅니다: ' + $('.result-detail').textContent);
     if (errors.length) throw new Error(errors.join('; '));
     ok('버스트 상태에서 스탠드 → 버스트 패배로 정산');
+  } finally {
+    dom.window.close();
+  }
+}
+
+/** 버스트 상태에서 모든 능력을 이미 썼어도 턴은 계속되고, 안내 문구만 바뀝니다. */
+async function testBustNoAbilityLeft() {
+  const king = testCard('K', 'S');
+  const queen = testCard('Q', 'H');
+  const six = testCard('6', 'D');
+  king.abilityUsed = true;
+  queen.abilityUsed = true;
+  const { dom, doc, errors } = await bootWithHand(13, [king, queen, six]);  // 26
+  try {
+    const $ = (s) => doc.querySelector(s);
+    if ($('#player-total').textContent.indexOf('버스트') < 0) throw new Error('버스트 표시가 없습니다');
+    if ($('#status').textContent.indexOf('스탠드를 누르면') < 0) throw new Error('능력이 없을 때 안내가 다릅니다: ' + $('#status').textContent);
+    if ($('#btn-stand').disabled) throw new Error('버스트인데 스탠드가 잠겨 있습니다');
+    if (!$('#btn-hit').disabled) throw new Error('버스트인데 히트가 열려 있습니다');
+    await sleep(400);
+    if ($('.overlay')) throw new Error('버스트 후 라운드가 저절로 끝났습니다');
+    if (errors.length) throw new Error(errors.join('; '));
+    ok('능력이 남지 않은 버스트: 턴 유지 · 스탠드 대기');
   } finally {
     dom.window.close();
   }
@@ -398,7 +595,22 @@ async function testThreeCard21WaitsForStand() {
   }
 }
 
+/** index.html / app.js / game.js 의 버전 표기가 모두 같아야 합니다. */
+function testVersionConsistency() {
+  if (ASSET_VERSION !== APP_JS_VERSION) {
+    throw new Error('index.html(' + ASSET_VERSION + ') 과 app.js(' + APP_JS_VERSION + ') 버전이 다릅니다');
+  }
+  if (GAME_VERSION !== APP_JS_VERSION) {
+    throw new Error('game.js(' + GAME_VERSION + ') 와 app.js(' + APP_JS_VERSION + ') 버전이 다릅니다');
+  }
+  ok('버전 일치: index.html · app.js · game.js = v' + APP_JS_VERSION);
+}
+
 async function main() {
+  try { testVersionConsistency(); } catch (e) { fail('버전 일치', e); }
+  try { await testStartScreen(); } catch (e) { fail('시작 화면', e); }
+  try { await testStartScreenRules(); } catch (e) { fail('시작 화면 규칙', e); }
+  try { await testVersionMismatchNotice(); } catch (e) { fail('버전 불일치 안내', e); }
   for (const suit of ['H', 'D', 'C', 'S']) {
     const label = { H: '하트', D: '다이아', C: '클로버', S: '스페이드' }[suit];
     try { await testAbility(suit); }
@@ -411,7 +623,9 @@ async function main() {
   try { await testAutoStand(); } catch (e) { fail('자동 스탠드', e); }
   try { await testBustKeepsTurn(); } catch (e) { fail('버스트 후 턴 계속', e); }
   try { await testBustAbilityRecover(); } catch (e) { fail('버스트 후 능력 복구', e); }
+  try { await testAbilityCausesBustKeepsTurn(); } catch (e) { fail('능력 버스트 후 턴 계속', e); }
   try { await testBustStandSettles(); } catch (e) { fail('버스트 스탠드 정산', e); }
+  try { await testBustNoAbilityLeft(); } catch (e) { fail('능력 없는 버스트', e); }
   try { await testThreeCard21WaitsForStand(); } catch (e) { fail('3장 21 스탠드 대기', e); }
 
   console.log('\n' + pass + ' UI checks passed');

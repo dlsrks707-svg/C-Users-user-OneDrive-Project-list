@@ -439,6 +439,83 @@ check('능력으로 2장 21을 만들면 잭팟으로 판정된다', () => {
   assert.strictEqual(P.isJackpot(g.playerHand), true);
 });
 
+console.log('\n[시작 화면 — 게임 시작 전에는 아무것도 시작되지 않음]');
+check('버전 상수 = 1.0.3', () => assert.strictEqual(P.VERSION, '1.0.3'));
+check('autoStart:false → idle, 라운드 0, 카드 없음', () => {
+  const g = new P.Game({ autoStart: false });
+  assert.strictEqual(g.phase, 'idle');
+  assert.strictEqual(g.isIdle(), true);
+  assert.strictEqual(g.round, 0);
+  assert.strictEqual(g.playerHand.length, 0);
+  assert.strictEqual(g.dealerHand.length, 0);
+  assert.strictEqual(g.playerDeck.length, 0);
+  assert.strictEqual(g.dealerDeck.length, 0);
+  assert.strictEqual(g.playerValue(), 0);
+  assert.strictEqual(g.dealerRevealed, false);
+  assert.strictEqual(g.result, null);
+});
+check('idle 에서는 히트·스탠드·능력을 할 수 없다', () => {
+  const g = new P.Game({ autoStart: false });
+  assert.strictEqual(g.canHit(), false);
+  assert.strictEqual(g.hit().ok, false);
+  assert.strictEqual(g.stand().ok, false);
+  assert.strictEqual(g.resolve(), null);              // 시작 전 정산 호출도 아무 일도 하지 않습니다.
+  assert.strictEqual(g.score.win + g.score.lose + g.score.draw, 0);
+});
+check('idle 에서 능력 사용 시도는 거절된다', () => {
+  const g = new P.Game({ autoStart: false });
+  const face = card('Q', 'H');
+  g.playerHand = [face, card('9', 'S')];
+  const r = g.useAbility(face.id, { removeId: g.playerHand[1].id });
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(face.abilityUsed, false);
+});
+check('startGame() → 라운드 1, 개인 덱 51장씩, 딜러 카드 엽음', () => {
+  const g = new P.Game({ autoStart: false });
+  const r = g.startGame();
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(g.phase, 'player');
+  assert.strictEqual(g.round, 1);
+  assert.strictEqual(g.playerHand.length, 1);
+  assert.strictEqual(g.dealerHand.length, 1);
+  assert.strictEqual(g.dealerHand[0].faceDown, true);
+  assert.strictEqual(g.playerDeck.length, 51);
+  assert.strictEqual(g.dealerDeck.length, 51);
+  assert.strictEqual(new Set(g.playerDeck.map((c) => c.id)).size, 51);
+});
+check('startGame() 를 다시 불러도 라운드가 새로 시작되지 않는다', () => {
+  const g = new P.Game({ autoStart: false });
+  g.startGame();
+  const hand = g.playerHand.map((c) => c.id).join(',');
+  const r = g.startGame();
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(g.round, 1);
+  assert.strictEqual(g.playerHand.map((c) => c.id).join(','), hand);
+});
+check('버스트 후에도 4무늬 능력이 모두 사용 가능하다', () => {
+  const suits = ['H', 'D', 'C', 'S'];
+  for (const suit of suits) {
+    const g = new P.Game();
+    const own = { id: ++cardCounter, suit: suit, rank: 'K', faceDown: false, abilityUsed: false };
+    g.playerHand = [card('9', 'H'), own, card('9', 'S')];        // 28
+    g.playerDeck = P.makeDeck();
+    if (suit === 'S') {
+      const pv = g.spadePreview(own.id);
+      assert.strictEqual(pv.ok, true, '버스트 후 ♠ 미리보기');
+      g.cancelPending();
+      continue;
+    }
+    const preview = g.abilityPreview(own);
+    assert.strictEqual(preview.ok, true, '버스트 후 ' + suit + ' 능력 미리보기');
+    assert.strictEqual(g.canUseAbility(own), true, '버스트 후 ' + suit + ' 사용 가능');
+    const r = suit === 'H'
+      ? g.useAbility(own.id, { removeId: g.playerHand[0].id })
+      : g.useAbility(own.id, {});
+    assert.strictEqual(r.ok, true, '버스트 후 ' + suit + ' 발동');
+    assert.strictEqual(g.phase, 'player', '버스트 후 ' + suit + ' 발동 뒤에도 player');
+  }
+});
+
 console.log('\n[랜덤 시뮬레이션 3000 라운드]');
 check('규칙 위반 없이 항상 결과가 나온다', () => {
   const g = new P.Game();

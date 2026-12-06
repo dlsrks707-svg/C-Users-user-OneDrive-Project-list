@@ -2,6 +2,7 @@ package com.dlsrks707.poker21
 
 import android.app.Activity
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -132,7 +133,9 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             settings.databaseEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
-            settings.cacheMode = WebSettings.LOAD_DEFAULT
+            // 새 APK 로 업데이트해도 WebView 가 예전 assets(index.html/game.js/app.js)을
+            // 캐시에서 꺼내 보여주지 않도록, 매번 네트워크(여기서는 APK 내부)에서 새로 읽습니다.
+            settings.cacheMode = WebSettings.LOAD_NO_CACHE
             settings.loadWithOverviewMode = false
             settings.useWideViewPort = false
             settings.setSupportZoom(false)
@@ -155,6 +158,13 @@ class MainActivity : Activity() {
             }
         } catch (t: Throwable) {
             Log.w(TAG, "WebSettings init failed", t)
+        }
+
+        // 실행할 때마다 WebView 캐시를 비웁니다. APK 업데이트 후 예전 화면이 그대로 보이는 문제를 막습니다.
+        try {
+            web.clearCache(true)
+        } catch (t: Throwable) {
+            Log.w(TAG, "clearCache failed", t)
         }
 
         try {
@@ -180,7 +190,8 @@ class MainActivity : Activity() {
                 if (!url.startsWith(ASSET_ORIGIN)) return null
                 val loader = assetLoader ?: return null
                 return try {
-                    loader.shouldInterceptRequest(request.url)
+                    // 에셋 응답에 "캐시하지 말 것" 헤더를 붙여, 업데이트 후에도 항상 새 파일을 씁니다.
+                    withNoStore(loader.shouldInterceptRequest(request.url))
                 } catch (t: Throwable) {
                     Log.w(TAG, "asset intercept failed: $url", t)
                     null
@@ -221,7 +232,7 @@ class MainActivity : Activity() {
 
     /** 최초 로드: WebViewAssetLoader(https) → 실패 시 file:// → 실패 시 오류 화면. */
     private fun startLoading(web: WebView) {
-        val url = if (assetLoader != null) PAGE_URL else FALLBACK_URL
+        val url = if (assetLoader != null) PAGE_URL + versionQuery() else FALLBACK_URL
         usedFileFallback = assetLoader == null
         Log.i(TAG, "loading $url")
         try {
@@ -229,6 +240,45 @@ class MainActivity : Activity() {
         } catch (t: Throwable) {
             Log.e(TAG, "loadUrl failed: $url", t)
             onMainFrameError(web, t.toString())
+        }
+    }
+
+    /**
+     * 페이지 URL 에 앱 버전을 붙입니다(예: ?v=1.0.3).
+     * 캐시 키를 버전마다 바꾸고, 화면(app.js)이 자기 버전과 비교해
+     * "예전 화면이 남아 있음"을 바로 알아챌 수 있게 합니다.
+     */
+    private fun versionQuery(): String {
+        return try {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            val name = info.versionName ?: ""
+            if (name.isEmpty()) "" else "?v=" + Uri.encode(name)
+        } catch (t: Throwable) {
+            Log.w(TAG, "version query failed", t)
+            ""
+        }
+    }
+
+    /** 에셋 응답에 캐시 금지 헤더를 더해 돌려줍니다. */
+    private fun withNoStore(response: WebResourceResponse?): WebResourceResponse? {
+        if (response == null) return null
+        return try {
+            val headers = HashMap<String, String>()
+            response.responseHeaders?.let { headers.putAll(it) }
+            headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+            headers["Pragma"] = "no-cache"
+            headers["Expires"] = "0"
+            WebResourceResponse(
+                response.mimeType,
+                response.encoding,
+                response.statusCode,
+                response.reasonPhrase ?: "OK",
+                headers,
+                response.data
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "no-store header failed", t)
+            response
         }
     }
 

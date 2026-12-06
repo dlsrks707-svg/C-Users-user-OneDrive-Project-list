@@ -70,4 +70,35 @@ class MainActivityLaunchTest {
     fun apiLevelIsSupported() {
         assertTrue(Build.VERSION.SDK_INT >= 24)
     }
+
+    /** APK 버전이 올라갔는지 (사용자가 "새 버전인지" 확인할 수 있는 값) */
+    @Test
+    fun versionNameIsOneZeroThree() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
+        org.junit.Assert.assertEquals("1.0.3", info.versionName)
+        controller.pause().resume().stop().destroy()
+    }
+
+    /**
+     * 업데이트 후 WebView 가 예전 assets 을 캐시에서 보여주지 않도록
+     * LOAD_NO_CACHE 로 설정되어 있는지 확인합니다.
+     */
+    @Test
+    fun webViewDoesNotUseCache() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        val content = activity.findViewById<View>(android.R.id.content)
+        val webView = findWebView(content)
+        assertNotNull("WebView 가 있어야 합니다", webView)
+        webView?.let {
+            val mode = it.settings.cacheMode
+            assertTrue(
+                "cacheMode 이 LOAD_NO_CACHE(2) 이어야 합니다: $mode",
+                mode == android.webkit.WebSettings.LOAD_NO_CACHE
+            )
+        }
+        controller.pause().resume().stop().destroy()
+    }
 }

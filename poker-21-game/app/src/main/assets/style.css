@@ -959,6 +959,170 @@ button,
 }
 
 /* ----------------------------------------------------------------
+   버전 표시
+   ---------------------------------------------------------------- */
+.version-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: rgba(232, 198, 122, 0.72);
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(232, 198, 122, 0.18);
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ----------------------------------------------------------------
+   시작 화면 — 앱을 실행하면 가장 먼저 보입니다.
+   '게임 시작'을 누르기 전에는 라운드도 20초 타이머도 시작되지 않습니다.
+   ---------------------------------------------------------------- */
+.start-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: calc(20px + env(safe-area-inset-top)) 18px calc(20px + env(safe-area-inset-bottom));
+  background:
+    radial-gradient(110% 70% at 50% 0%, #1E7B53 0%, #11553A 38%, #092C1E 72%, #051710 100%);
+  overflow-y: auto;
+  opacity: 1;
+  transition: opacity 0.22s ease;
+}
+
+.start-screen[hidden] {
+  display: none;
+}
+
+.start-screen.closing {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.start-inner {
+  width: 100%;
+  max-width: 380px;
+  margin: auto;              /* 내용이 짧으면 가운데, 길면 위에서부터 스크롤 */
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: center;
+  gap: 10px;
+}
+
+.start-suits {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  font-size: 22px;
+  color: rgba(244, 241, 228, 0.82);
+}
+
+.start-suits .start-suit.red {
+  color: #FF8F86;
+}
+
+.start-title {
+  margin: 2px 0 0;
+  font-size: 42px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  color: var(--gold-strong);
+  text-shadow: 0 3px 0 rgba(89, 55, 6, 0.55), 0 12px 28px rgba(0, 0, 0, 0.55);
+}
+
+.start-tagline {
+  margin: 4px 0 2px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-dim);
+}
+
+.start-tagline b {
+  color: var(--gold);
+}
+
+.start-points {
+  margin: 2px 0 10px;
+  padding: 12px 14px 12px 28px;
+  list-style: disc;
+  text-align: left;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: rgba(201, 216, 207, 0.9);
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(232, 198, 122, 0.16);
+  border-radius: 14px;
+}
+
+.start-points li + li {
+  margin-top: 4px;
+}
+
+.start-points b {
+  color: var(--gold);
+}
+
+.start-btn {
+  color: #3A2405;
+  background: linear-gradient(180deg, #FFE6AE, #E8AE43);
+  box-shadow: 0 6px 0 #A9741F, 0 14px 26px rgba(0, 0, 0, 0.45);
+  padding: 18px 16px 17px;
+  border-radius: 18px;
+}
+
+.start-btn .btn-label {
+  font-size: 23px;
+  letter-spacing: 0.01em;
+}
+
+.start-btn .btn-sub {
+  font-size: 10.5px;
+  opacity: 0.75;
+}
+
+.start-rules-btn {
+  padding: 12px 18px;
+}
+
+.start-foot {
+  margin: 10px 0 0;
+  font-size: 11px;
+  color: rgba(169, 198, 182, 0.85);
+  font-variant-numeric: tabular-nums;
+}
+
+.start-foot-dot {
+  opacity: 0.5;
+  margin: 0 2px;
+}
+
+.start-hint {
+  margin: 0;
+  font-size: 10px;
+  color: rgba(169, 198, 182, 0.55);
+  letter-spacing: 0.02em;
+}
+
+/* 작은 화면에서는 시작 화면도 줄입니다. */
+@media (max-height: 660px) {
+  .start-title {
+    font-size: 34px;
+  }
+
+  .start-points {
+    display: none;
+  }
+
+  .start-tagline {
+    font-size: 12px;
+  }
+}
+
+/* ----------------------------------------------------------------
    시작 실패 안내판
    ---------------------------------------------------------------- */
 .boot-error {

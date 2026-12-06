@@ -7,7 +7,7 @@
 - 플랫폼: Android 7.0(API 24) 이상
 - 화면: 전체 화면 WebView + HTML/CSS/JavaScript (인터넷 권한 없음, 화면은 APK 내부 assets)
 - 빌드: Gradle 8.7 + AGP 8.3.2, JDK 17, compileSdk 34 — GitHub Actions 워크플로 정의 포함
-- 최신 버전: **v1.0.2** (versionCode 3)
+- 최신 버전: **v1.0.3** (versionCode 4)
 
 ---
 
@@ -15,11 +15,12 @@
 
 | 방법 | 링크 |
 | --- | --- |
-| **릴리스(권장)** | [Releases · v1.0.2](https://github.com/dlsrks707-svg/C-Users-user-OneDrive-Project-list/releases/tag/v1.0.2) → `poker-21-game.apk` |
+| **릴리스(권장)** | [Releases · v1.0.3](https://github.com/dlsrks707-svg/C-Users-user-OneDrive-Project-list/releases/tag/v1.0.3) → `poker-21-game.apk` |
 | 저장소 파일 | [`poker-21-game/apk/poker-21-game.apk`](./apk/poker-21-game.apk) |
 
-- 버전: `1.0.2` (versionCode 3) · 크기 약 1.2MB · 디버그 서명(APK Signature Scheme v2)
-- v1.0.0 / v1.0.1 이 이미 설치되어 있어도 **덮어쓰기 설치(업데이트)** 됩니다. (같은 서명 키 + versionCode 상향)
+- 버전: `1.0.3` (versionCode 4) · 크기 약 1.3MB · 디버그 서명(APK Signature Scheme v2)
+- v1.0.0 ~ v1.0.2 가 이미 설치되어 있어도 **덮어쓰기 설치(업데이트)** 됩니다. (같은 서명 키 + versionCode 상향)
+- 앱 오른쪽 위(헤더) 배지와 시작 화면 하단에 `v1.0.3` 이 보이면 새 버전이 맞습니다.
 
 ### 설치 방법 (안드로이드)
 
@@ -30,6 +31,47 @@
 
 > 디버그 서명(debug keystore)으로 빌드된 APK 입니다. 개인 사용·테스트용이며,
 > Play 스토어 배포용으로는 릴리스 키로 다시 서명해야 합니다.
+
+---
+
+## 🃏 v1.0.3 수정 내역 (시작 화면 추가 + 자동 진행 버그 수정)
+
+**요청 그대로:** 앱을 실행하면 **시작 화면**이 먼저 나오고, **`게임 시작`** 버튼을 눌러야 라운드 1과 20초 타이머가 시작됩니다.
+
+### 1) 원인: 앱이 혼자 플레이하고 있었습니다
+- 이전 버전은 `app.js` 가 로드되면서 `new P.Game()` 이 곧바로 라운드 1을 배분하고, `boot()` 이 **20초 타이머를 무조건 켰습니다.**
+- 그래서 앱을 켜 놓기만 해도 20초 뒤 자동 스탠드 → 결과 화면이 저절로 떠서 "제대로 동작하지 않는 것"처럼 보였습니다.
+  - 실측(v1.0.2 소스, 아무것도 누르지 않음): 0.5초에 라운드 시작·타이머 19.7초 → 25초에 `패배` 결과 화면.
+  - v1.0.3: 같은 조건에서 25초 동안 `대기` 상태 유지 (카드 0장, 타이머 없음, 결과 화면 없음).
+- 수정: 게임 엔진이 `autoStart: false` 로 `idle`(시작 화면) 상태에서 대기하고, `'게임 시작'` 을 눌렀을 때만 `startRound()` + `startTimer()` 를 호출합니다. 두 번 눌러도 판이 초기화되지 않습니다.
+
+### 2) 21 초과(버스트) 동작 재점검 — 코드 전수 확인 + 테스트로 고정
+- 21을 넘기는 모든 경로(히트·♥·♦·♣·♠ 능력)에서 **phase 는 `player` 그대로**이고 결과 화면/딜러 차례로 넘어가지 않습니다.
+- 21 초과 시 **히트만 잠기고**, 남은 J·Q·K 능력은 그대로 탭해서 사용할 수 있습니다.
+- **스탠드를 누르거나 20초 타이머가 실제로 0이 될 때만** 버스트 패배로 정산됩니다. (자동 스탠드 경로는 이 둘뿐)
+- 3장 이상으로 만든 21도 자동 종료되지 않고(2장 잭팟만 자동 승리) 스탠드를 기다립니다.
+
+### 3) WebView 캐시 — APK 를 업데이트해도 옛 화면이 보이던 가능성 차단
+- `settings.cacheMode`: `LOAD_DEFAULT` → **`LOAD_NO_CACHE`**
+- 앱을 켤 때마다 **`webView.clearCache(true)`**
+- 페이지 URL 에 버전을 붙입니다: `https://appassets.androidplatform.net/assets/index.html?v=1.0.3`
+- 에셋 응답에 `Cache-Control: no-store, no-cache, must-revalidate` 헤더를 직접 붙입니다.
+- 화면 파일(`index.html`·`app.js`·`game.js`)의 버전이 서로 다르거나 APK 버전과 다르면, **"이전 버전 화면이 캐시되어 있습니다"** 안내판을 띄웁니다.
+
+### 4) 버전을 화면에서 바로 확인
+- 헤더 브랜드 옆 `v1.0.3` 배지 · 시작 화면 하단 `v1.0.3 · 전적` · 규칙 화면 맨 아래 `포커 21 v1.0.3`
+- 시작 화면에서 20초 타이머가 흐르지 않는다는 안내 문구(`타이머는 게임 시작을 누른 뒤에 시작됩니다.`) 포함
+
+### 5) 버전 상향
+- `versionCode 4` / `versionName 1.0.3` (서명 키는 이전과 동일 → 덮어쓰기 설치 가능)
+
+### 검증 (v1.0.3)
+- `node tests/rules.test.js` — **63개 검사** (시작 화면 idle 상태·startGame 1회성·버스트 후 4무늬 능력 사용 가능 + 기존 56개)
+- `node tests/ui.test.js` — **19개 검사** (시작 화면: 시작 전 카드·타이머 없음·버튼 누르면 라운드 1 + 20초·중복 시작 없음·규칙만 보기·버전 불일치 안내, ♣ 능력으로 24 버스트 → 턴 유지 → 스탠드 정산, 능력 없는 버스트 유지 + 기존 13개)
+- `./gradlew testDebugUnitTest` — Robolectric **6개 통과** (생명주기 4개 + `versionName == 1.0.3` + `cacheMode == LOAD_NO_CACHE`)
+- `./gradlew lintDebug` — 통과 (오류 0)
+- `aapt2 dump badging apk/poker-21-game.apk` — `versionCode='4' versionName='1.0.3'` 확인
+- APK 안 assets 4개가 워크스페이스 소스와 **바이트 단위로 일치**함을 확인
 
 ---
 
@@ -131,6 +173,7 @@
 매 라운드 시작마다 새로 섞입니다.
 
 ### 턴 진행
+- **앱을 실행하면 시작 화면이 나옵니다.** `게임 시작` 을 눌러야 라운드 1과 20초 타이머가 시작됩니다.
 - 라운드 시작: 플레이어는 덱에서 **1장**, 딜러는 **1장을 엎어서** 받습니다.
 - **히트** : 카드 1장 추가 (합계가 21 이상이면 할 수 없음)
 - **스탠드** : 턴을 마칩니다. (21을 넘은 채로 스탠드하면 버스트 패배)
@@ -181,7 +224,7 @@ poker-21-game/
 │       │   ├── java/com/dlsrks707/poker21/
 │       │   │   └── MainActivity.kt   # 전체 화면 WebView + 몰입 모드 + 오류 안내 화면
 │       │   ├── assets/               # 게임 본체 (오프라인 실행)
-│       │   │   ├── index.html        # 화면 구조 + 시작 실패 안내판
+│       │   │   ├── index.html        # 게임 화면 + 시작 화면(게임 시작 버튼) + 시작 실패 안내판
 │       │   │   ├── style.css         # 다크 펠트 테이블 테마, 반응형
 │       │   │   ├── game.js           # 게임 규칙 엔진 (DOM 비의존)
 │       │   │   └── app.js            # 렌더링 · 20초 타이머 · 능력 모달 · 결과
@@ -255,6 +298,8 @@ node tests/ui.test.js
   닫히면 남은 시간부터 다시 흐릅니다.
 - 전적(승·패·무)은 기기의 `localStorage` 에 저장되고, 앱을 삭제하면 함께 사라집니다.
 - 외부 네트워크를 쓰지 않습니다. 인터넷 권한이 없는 APK 입니다.
+- WebView 는 `LOAD_NO_CACHE` + `clearCache(true)` + `?v=<버전>` URL + `Cache-Control: no-store` 로
+  항상 APK 안의 최신 assets 을 읽습니다. (업데이트 후 옛 화면이 남는 문제 방지)
 - 앱이 실행되지 않는 상황을 대비해 **오류 안내 화면**(네이티브 + HTML 두 겹)을 두었습니다.
   문제가 생기면 검은 화면 대신 원인과 기기 정보가 표시되며, 그것을 캡처해 알려주시면
   원인 파악이 빠릅니다.
